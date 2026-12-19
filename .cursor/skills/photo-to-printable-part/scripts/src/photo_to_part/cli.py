@@ -175,7 +175,9 @@ def main(argv: list[str] | None = None) -> int:
         out_root=args.out,
     )
     try:
-        result = run(request, model)
+        # Flushed, so progress shows when the output goes to a file or a pipe: a live run takes
+        # minutes per step.
+        result = run(request, model, say=lambda message: print(message, flush=True))
     except (PipelineError, PhotoError, BudgetExceededError, FileNotFoundError) as error:
         print(f"photo-to-part: {error}", file=sys.stderr)
         _say_spend(live)

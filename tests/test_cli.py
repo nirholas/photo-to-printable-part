@@ -49,7 +49,7 @@ def test_a_failed_live_run_says_what_it_spent(
     import photo_to_part.cli as cli
     from photo_to_part.pipeline import PipelineError
 
-    def paid_then_failed(request: object, model: XaiModel) -> None:
+    def paid_then_failed(request: object, model: XaiModel, say: object) -> None:
         model.budget.spent_usd = 0.0263  # the read was billed before the spec was refused
         raise PipelineError("Grok's part spec is unusable: ...")
 
