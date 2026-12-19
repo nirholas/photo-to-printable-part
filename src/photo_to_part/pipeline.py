@@ -14,6 +14,7 @@ finish    Keep the best round (printable first), write the outputs.
 from __future__ import annotations
 
 import json
+import re
 import shutil
 import time
 from collections.abc import Callable
@@ -303,7 +304,7 @@ def _build_round(
         fixed, _ = model.ask(
             f"fix-{number}-{attempt + 1}",
             prompts.WRITE_SYSTEM,
-            [prompts.fix_prompt(body, message)],
+            [prompts.fix_prompt(body, error_in_body(message, header, body))],
             CadProgram,
             effort="low",
         )
@@ -312,6 +313,26 @@ def _build_round(
     round_dir.mkdir(parents=True, exist_ok=True)
     (round_dir / "part.py").write_text(header + body, encoding="utf-8")
     return record, body
+
+
+def error_in_body(error: str, header: str, body: str) -> str:
+    """The build error as Grok should read it: it wrote only the body, but the error counts
+    lines of part.py, header included. Renumber each line reference to the body's, and quote
+    the first one, since build123d's own messages ("Expected floats") rarely say where."""
+    offset = header.count("\n")
+    lines = body.splitlines()
+    quoted: list[str] = []
+
+    def renumber(match: re.Match[str]) -> str:
+        n = int(match.group(2)) - offset
+        if not 1 <= n <= len(lines):
+            return match.group(0)
+        if not quoted:
+            quoted.append(f"Line {n} of the body is: {lines[n - 1].strip()}")
+        return f"line {n}"
+
+    text = re.sub(r"(?:part\.py )?(line )(\d+)", renumber, error)
+    return "\n".join([text, *quoted])
 
 
 def _review_round(
