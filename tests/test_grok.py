@@ -23,6 +23,8 @@ from photo_to_part.grok import (
     cutoff_cost_bound,
     estimate_cost,
     estimate_image_tokens,
+    price,
+    takes_reasoning_effort,
     written_by_grok,
 )
 from photo_to_part.materials import get_material
@@ -113,16 +115,17 @@ def test_replay_rejects_a_fixture_of_the_wrong_shape(tmp_path: Path) -> None:
 class _FakeChat:
     """Stands in for ``xai_sdk`` chat: raises the queued errors, then answers."""
 
-    def __init__(self, errors: list[str | Exception]) -> None:
+    def __init__(self, errors: list[str | Exception], content: str | None = None) -> None:
         self.errors = errors
         self.calls = 0
-        self.efforts: list[str] = []
+        self.efforts: list[str | None] = []
+        self.content = content
 
-    def parse(self, shape: type[Review]) -> tuple[SimpleNamespace, Review]:
+    def sample(self) -> SimpleNamespace:
         self.calls += 1
         if self.errors:
-            queued = self.errors.pop(0)
-            raise queued if isinstance(queued, Exception) else RuntimeError(queued)
+            error = self.errors.pop(0)
+            raise error if isinstance(error, Exception) else RuntimeError(error)
         record = json.loads((BRACKET / "review-3.json").read_text())
         usage = SimpleNamespace(
             prompt_text_tokens=100,
@@ -131,9 +134,8 @@ class _FakeChat:
             completion_tokens=10,
             reasoning_tokens=0,
         )
-        return SimpleNamespace(usage=usage, cost_usd=0.001), shape.model_validate(
-            record["response"]
-        )
+        content = self.content if self.content is not None else json.dumps(record["response"])
+        return SimpleNamespace(usage=usage, cost_usd=0.001, content=content)
 
 
 def _fake_client(monkeypatch: pytest.MonkeyPatch, chat: _FakeChat) -> None:
@@ -142,7 +144,9 @@ def _fake_client(monkeypatch: pytest.MonkeyPatch, chat: _FakeChat) -> None:
     class Client:
         def __init__(self, timeout: float) -> None:
             def create(**kwargs: object) -> _FakeChat:
-                chat.efforts.append(str(kwargs["reasoning_effort"]))
+                effort = kwargs.get("reasoning_effort")
+                chat.efforts.append(None if effort is None else str(effort))
+                assert kwargs["response_format"] is not None
                 return chat
 
             self.chat = SimpleNamespace(create=create)
@@ -238,6 +242,59 @@ def test_only_answers_from_grok_count_as_written_by_grok(tmp_path: Path) -> None
     assert "Grok" not in header("x", get_material("PLA"), "grok-4.7", by_grok=False)
 
 
+def test_prices_cover_aliases_and_the_grok_4_20_family() -> None:
+    assert price("grok-4.7-latest") == price("grok-4.7") == (2.00, 0.50, 6.00)
+    for name in (
+        "grok-4.20-0309-reasoning",
+        "grok-4.20-0309-non-reasoning",
+        "grok-4.20-multi-agent-0309",
+    ):
+        assert price(name) == (1.25, 0.20, 2.50)
+    assert price("grok-4.3") == (1.25, 0.20, 2.50)
+    assert price("some-future-model") == price(DEFAULT_MODEL)  # unknown: the default's price
+
+
+def test_grok_4_20_models_are_called_without_reasoning_effort(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    assert takes_reasoning_effort("grok-4.7") and takes_reasoning_effort("grok-4.3")
+    assert not takes_reasoning_effort("grok-4.20-0309-reasoning")
+    assert not takes_reasoning_effort("grok-4.20-multi-agent-0309")
+    chat = _FakeChat([])
+    _fake_client(monkeypatch, chat)
+    model = XaiModel("grok-4.20-0309-reasoning", budget=Budget(cap_usd=1.0))
+    model.ask("review-1", "s", [], Review, effort="low")
+    assert chat.efforts == [None]
+
+
+def test_a_model_that_refuses_reasoning_effort_is_asked_again_without(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # The live answer from grok-4.20-0309-reasoning, 2026-12-19.
+    refusal = (
+        "<_InactiveRpcError of RPC that terminated with: status = StatusCode.INVALID_ARGUMENT "
+        'details = "Model some-model does not support parameter reasoningEffort.">'
+    )
+    chat = _FakeChat([refusal])
+    _fake_client(monkeypatch, chat)
+    model = XaiModel("some-model", budget=Budget(cap_usd=1.0))
+    model.ask("read", "s", [], Review)
+    model.ask("review-1", "s", [], Review)
+    assert chat.efforts == ["high", None, None] and not model.takes_effort
+    assert model.budget.spent_usd == pytest.approx(0.002)
+
+
+def test_a_timeout_without_reasoning_effort_does_not_fall_back(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    chat = _FakeChat(["StatusCode.DEADLINE_EXCEEDED"])
+    _fake_client(monkeypatch, chat)
+    model = XaiModel("grok-4.20-0309-reasoning", budget=Budget(cap_usd=1.0), timeout_s=5)
+    with pytest.raises(CallTimedOutError, match="not supported"):
+        model.ask("write", "s", [], Review)
+    assert chat.calls == 1
+
+
 class _RpcError(Exception):
     """Shaped like grpc's error for a wrong key: a status code and details."""
 
@@ -262,3 +319,12 @@ def test_a_refused_call_is_one_clear_error_not_a_grpc_dump(
         "read: the xAI API refused the call (INVALID_ARGUMENT): Incorrect API key provided."
     )
     assert isinstance(caught.value, RuntimeError) and chat.calls == 1  # not retried
+
+
+def test_an_answer_of_the_wrong_shape_is_still_counted(monkeypatch: pytest.MonkeyPatch) -> None:
+    chat = _FakeChat([], content='{"summary": 3}')
+    _fake_client(monkeypatch, chat)
+    model = XaiModel(budget=Budget(cap_usd=1.0))
+    with pytest.raises(ApiError, match=r"not a valid Review \(the call is counted: \$0.0010\)"):
+        model.ask("review-1", "s", [], Review)
+    assert model.budget.spent_usd == pytest.approx(0.001) and model.log == []
