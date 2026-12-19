@@ -184,3 +184,17 @@ def test_replays_are_labelled_by_where_the_answers_came_from() -> None:
     assert "mixed" in label and name == "results-replay"
     label, name = run.replay_label({"authored"}, Path("eval/fixtures"), "grok-4.7")
     assert "hand-authored" in label and name == "results-offline"
+
+
+def test_a_replay_with_no_answers_never_overwrites_the_offline_results() -> None:
+    run = _run_module()
+    label, name = run.replay_label(set(), Path("eval/recordings/2026121-092948"), "grok-4.7")
+    assert name == "results-replay" and "no recorded answers" in label
+
+
+def test_a_hole_sized_for_clearance_is_still_a_dimension() -> None:
+    score = _score_module()
+    feature = {"name": "screw hole", "truth_mm": 3.4, "patterns": ["screw", "m3"]}
+    assert score.match(feature, {"screw_clearance_d": 3.4}) == ("screw_clearance_d", 3.4)
+    assert score.match(feature, {"screw_clearance": 0.3}) is None
+    assert score.match(feature, {"screw_chamfer_d": 4.0}) is None

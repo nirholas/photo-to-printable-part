@@ -83,7 +83,7 @@ commands that produced them, the dependency and license audit, and what review f
 
 ### Tests, lint and types
 
-- `python -m pytest -q`: **174 passed, 1 deselected** (the deselected one is the live test,
+- `python -m pytest -q`: **179 passed, 1 deselected** (the deselected one is the live test,
   `-m live`, which needs `XAI_API_KEY` and `PHOTO_TO_PART_LIVE=1`).
 - `ruff check .`: "All checks passed!"; `ruff format --check .`: all files formatted.
 - `mypy` (strict, over `src`, `tests`, `eval` and `scripts`): "Success: no issues found in 41
@@ -120,9 +120,10 @@ pipeline runs end to end on every object, not how well Grok reads photos:
 
 `python eval/run.py --live` ran on 2026-12-19 (`eval/recordings/20261219-092948/`). Three
 parts finished in the first pass; the run stopped when the session's process host restarted,
-and was resumed several times with `--resume` (recorded steps replayed at no cost), the last
-step (the DIN rail's third review) from the workstation. The shelf pin also fails the thin-wall
-check (9.5% of samples under the PETG minimum). $6.88 of the $10 cap was spent in all,
+and was resumed several times with `--resume` (recorded steps replayed at no cost). The DIN
+rail's third review was run twice by mistake, by two sessions at once; both answers found the
+same mismatch, the workstation's is the one kept, and both are in `eval/spend.json`. The shelf pin also fails the thin-wall
+check (9.5% of samples under the PETG minimum). $7.11 of the $10 cap was spent in all,
 cut-off calls counted at their upper bound (D25; `eval/spend.json`). Scored by replaying the
 recordings (`python eval/run.py --fixtures eval/recordings/20261219-092948`), with the
 API-reported cost of each part's recorded steps and Grok's recorded time:
@@ -150,11 +151,10 @@ Cost per part: min $0.225, median $0.443, max $1.154. Time per part: min 615 s, 
   whole bearing (balls, shield), which fails the manifold and thin-wall checks. On the 2020
   extrusion it built the bore cutter inside `BuildPart`, which adds the cutter to the part: a
   20 mm pin under the part, reproduced in isolation with build123d 0.15. The review round
-  missed it. D29 and D30 respond to this; of the live steps, only the DIN rail's third review
-  ran with them.
-- **Reasoning tokens.** The live calls used 830 to 47,634 reasoning tokens; the median of the
-  first 17 high-effort calls was 23,237, against the 3,000 the replay estimates had assumed.
-  D19 now uses the measured medians.
+  missed it. D29 and D30 respond to this; of the live steps, only the DIN rail's third review ran with them.
+- **Reasoning tokens.** The 33 recorded calls used 565 to 77,257 reasoning tokens. The median
+  of the 29 high-effort calls was 19,998 and of the 4 low-effort ones 1,983, against the
+  3,000 and 600 the replay estimates had assumed. D19 now uses the measured medians.
 - **Scoring.** Scored as first written, the live runs showed 37% mean error on a 608 whose
   sizes were all right and 811.8% on the NEMA 17 plate: `outer_race_id`, `od_chamfer_w` and
   `mounting_hole_spacing` had matched the wrong features. D28 fixed the scorer; the offline

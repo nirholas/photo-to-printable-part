@@ -37,8 +37,8 @@ and a copyable Cursor skill at
 - include an 8-object test set with known dimensions (3 freely licensed photos, 5 synthetic) and a scorer
 
 ## Testing
-- `python -m pytest -q` (174 pass, 1 live test deselected, no API calls)
+- `python -m pytest -q` (179 pass, 1 live test deselected, no API calls)
 - `ruff check .` and `ruff format --check .`
 - `mypy` (strict, no issues)
 - `python eval/run.py` (offline replay of the test set)
-- `python eval/run.py --live` on `grok-4.7`, all 8 objects: 30/30 features found, mean dimensional error 11.0%, 5/8 printable, $6.88 in total (retries and cut-off calls included), 10-52 minutes per part
+- `python eval/run.py --live` on `grok-4.7`, all 8 objects: 30/30 features found, mean dimensional error 11.0%, 5/8 printable, $7.11 in total (retries and cut-off calls included), 10-52 minutes per part

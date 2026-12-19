@@ -17,7 +17,8 @@ All notable changes to this project are documented here. The format follows
 - Replaying live recordings with `eval/run.py --fixtures` labelled the results
   "hand-authored fixtures (not Grok output)", reported replay time instead of
   Grok's, and overwrote `results-offline.md`. Replays now say where their
-  answers came from, report the recorded time, and write `results-replay.md`.
+  answers came from, report the recorded time, and write `results-replay.md`;
+  a replay that finds no recorded answers no longer touches the offline results.
 
 ### Changed
 
@@ -26,12 +27,12 @@ All notable changes to this project are documented here. The format follows
 - The review prompt gets the built model's measured size and Z range next to
   the spec's overall size, and treats a >10% difference or geometry below the
   bed as high severity.
-- Replay cost estimates assume the reasoning-token counts measured on live
-  `grok-4.7` calls (high 23,000, low 900, medium 12,000 unmeasured) instead of
-  3,000 / 600 / 1,500. Offline estimates went from about $0.08 to $0.44 per
-  part, in line with the $0.37 to $0.71 the API reported.
+- Replay cost estimates assume the reasoning-token medians measured on 33 live
+  `grok-4.7` calls (high 20,000, low 2,000; medium 11,000, unmeasured) instead
+  of 3,000 / 600 / 1,500. Offline estimates went from about $0.08 to $0.39 per
+  part, in line with the $0.23 to $1.15 the API reported.
 - The live test set is complete: all eight objects ran on `grok-4.7`
-  (30/30 features, 11.0% mean dimensional error, 5/8 printable, $6.88 in all).
+  (30/30 features, 11.0% mean dimensional error, 5/8 printable, $7.11 in all).
   The README and build notes report and explain the results.
 
 ## [0.1.0] - 2026-12-19
