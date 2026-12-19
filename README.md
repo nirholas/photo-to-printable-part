@@ -249,12 +249,45 @@ What they show:
   included (thin walls, loose pieces). On the 2020 extrusion it made the bore
   cutter inside the `BuildPart` block, where build123d adds every new shape to
   the part, leaving a 20 mm pin under it (the 52.5% bounding-box error) that
-  its review didn't notice. The shelf pin has walls under the PETG minimum. The
-  write prompt now warns about the builder behaviour, and the review is now
-  given the built part's measured size and lowest point. Only the DIN rail's
-  last review ran with those changes; the next live run will show what they do.
+  its review didn't notice. The shelf pin has walls under the PETG minimum.
+  The fixes and a live rerun are below.
 - **It is slow and costs cents.** A part takes 10 to 52 minutes, almost all
   of it reasoning at high effort, and $0.23 to $1.15.
+
+### After the fixes (live rerun)
+
+The misses above led to five changes:
+
+- the write prompt warns about build123d's builder behaviour;
+- the write prompt says to model the printed part for its purpose (a bushing,
+  not a bearing with balls);
+- the review is given the built part's measured size and lowest point;
+- the review may not change a size the photos can't show;
+- every round now goes through the printability checks, a failed check goes
+  back to Grok as a high-severity mismatch, and a printable round is kept over
+  one that isn't.
+
+The four parts that went wrong were then run again live on 2026-12-19
+(`eval/recordings/20261219-fixes/`). Each reused its recorded read step and
+redid everything after it. The added cost was $2.18. Cost and time below
+include the reused read.
+
+| Object | Before: bounding box error | Before: printable | After: mean error | After: bounding box error | After: printable | Rounds (kept) | Cost | Time |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| 2020-extrusion | 52.5% | no | 4.8% | 0.0% | yes | 2 (2) | $0.817 | 3035 s |
+| 608-bearing | 2.9% | no | 0.0% | 1.2% | yes | 1 (1) | $0.366 | 1263 s |
+| din-rail | 100.0% | yes | 0.0% | 0.0% | yes | 1 (1) | $0.957 | 2881 s |
+| shelf-pin | 32.9% | no | 21.1% | 35.3% | yes | 3 (2) | $0.693 | 1730 s |
+
+All four are printable now, against one before. The 2020 has no stray pin,
+the 608 is a plain printed bushing at exact size, and the DIN rail keeps the
+7.5 mm depth it read. The shelf pin's remaining error comes from its reused
+read step (pin length 14.2 mm against 8). Its second review asked for a 0.8 mm
+collar, under the PETG minimum; that round failed the wall check and the
+printable round 2 was kept. The review prompt now also states the material's
+minimum wall, so it should stop suggesting thinner values. That rule came
+after this run and hasn't been tested live yet. Full table:
+[`eval/results-live.md`](eval/results-live.md).
 
 ### Offline replay
 
@@ -333,7 +366,7 @@ chat, attach or point to the photos, and give a measurement. Regenerate the copy
 ## Tests
 
 ```bash
-python -m pytest -q            # 179 passed, 1 deselected (the live test), no API calls
+python -m pytest -q            # 187 passed, 1 deselected (the live test), no API calls
 ruff check . && ruff format --check .
 mypy
 python eval/run.py             # the test set, offline (make eval)

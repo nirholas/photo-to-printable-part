@@ -150,7 +150,9 @@ def run(request: Request, model: Model, say: Callable[[str], None] = print) -> R
             if not record.built:
                 break
             bodies[number] = body
-            review = _review_round(number, spec, body, photos, round_dir, out_dir, record, model)
+            review = _review_round(
+                number, spec, body, photos, round_dir, out_dir, record, model, request.material
+            )
             check = analyze(
                 load_mesh(round_dir / "part.stl"), request.material, request.bed, stress
             )
@@ -321,6 +323,7 @@ def _review_round(
     out_dir: Path,
     record: RoundRecord,
     model: Model,
+    material: Material,
 ) -> Review:
     mesh = load_mesh(round_dir / "part.stl")
     sheet_path = round_dir / "sheet.png"
@@ -345,7 +348,7 @@ def _review_round(
     parts.append(Image(_jpeg(sheet_path), "Four views of the model (front, right, top, iso):"))
     (x0, y0, z0), (x1, y1, z1) = (map(float, corner) for corner in mesh.bounds)
     bounds = ((x0, y0, z0), (x1, y1, z1))
-    parts.append(prompts.review_prompt(spec, body, matched, bounds))
+    parts.append(prompts.review_prompt(spec, body, matched, bounds, material))
     review, _ = model.ask(f"review-{number}", prompts.REVIEW_SYSTEM, parts, Review)
     record.review = review.model_dump()
     record.high = len(review.high())

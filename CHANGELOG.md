@@ -19,9 +19,21 @@ All notable changes to this project are documented here. The format follows
   Grok's, and overwrote `results-offline.md`. Replays now say where their
   answers came from, report the recorded time, and write `results-replay.md`;
   a replay that finds no recorded answers no longer touches the offline results.
+- An API error that retrying won't fix (a wrong key, no credit, a refused
+  request) escaped as a raw gRPC error: the CLI printed a traceback, and the
+  eval runner would have stopped instead of failing that part. It is now a
+  one-line `ApiError` with the status and the API's message, and is not retried.
 
 ### Changed
 
+- Every round's mesh goes through the printability checks. A failed check is
+  sent back to the revise step as a high-severity mismatch, and a printable
+  round is kept over one that matches better but can't be printed.
+- The write prompt says to model what will be printed for the stated purpose,
+  as one solid (a plain bushing, not a bearing with balls), and gives the
+  material's minimum wall.
+- The review prompt says a size the photos can't show is not a mismatch, and
+  never to suggest a wall thinner than the material's minimum.
 - The write prompt warns that build123d adds every shape constructed inside a
   `BuildPart` block to the part, the cause of a stray 20 mm pin on a live run.
 - The review prompt gets the built model's measured size and Z range next to
@@ -34,6 +46,9 @@ All notable changes to this project are documented here. The format follows
 - The live test set is complete: all eight objects ran on `grok-4.7`
   (30/30 features, 11.0% mean dimensional error, 5/8 printable, $7.11 in all).
   The README and build notes report and explain the results.
+- A live rerun of the four parts that went wrong (`eval/recordings/20261219-fixes/`,
+  $2.18) made all four printable, against one before: the 2020 extrusion lost
+  its stray pin, the 608 became a plain bushing and the DIN rail kept its depth.
 
 ## [0.1.0] - 2026-12-19
 

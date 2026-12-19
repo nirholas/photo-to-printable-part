@@ -79,7 +79,8 @@ be seen was taken from the standard and is 2 mm off.
 
 The numbers that matter come from `python eval/run.py --live`. The live run of
 all eight objects is in `recordings/20261219-092948/`, and its scores are in
-`results-replay.md` and the README.
+`results-replay.md` and the README. A live rerun of four of them after the
+fixes it led to is in `recordings/20261219-fixes/`, scored in `results-live.md`.
 
 Costs in the offline table are estimates: image tokens from xAI's last
 published rule (448 px tiles, 256 tokens each), text at about 4 characters per

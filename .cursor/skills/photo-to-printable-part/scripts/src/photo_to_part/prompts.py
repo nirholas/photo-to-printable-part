@@ -113,6 +113,7 @@ def review_prompt(
     code: str,
     matched: list[int],
     bounds: tuple[tuple[float, float, float], tuple[float, float, float]],
+    material: Material,
 ) -> str:
     pairs = ", ".join(f"photo {i}" for i in matched)
     # Round first and add 0.0 so a hair below zero prints as 0.0, not -0.0.
@@ -127,6 +128,7 @@ Measured on the built model: {x:.1f} x {y:.1f} x {z:.1f} mm (X x Y x Z), from Z 
 Compare the model with the photos. List every mismatch: a missing or extra feature, a wrong size, or a wrong position.
 - severity high: the part would not fit or not work (a hole in the wrong place, a missing tab, a size off by more than about 10%); medium: visibly off; low: cosmetic.
 - When changing one parameter would fix it, give that parameter's name from the program and the new value in mm. Otherwise leave parameter empty and suggested_value_mm null.
+- The part is printed in {material.name}: never suggest a value that makes a wall, rib or lip thinner than {format_number(material.min_wall_mm)} mm, even where the real part is thinner.
 - A size the photos cannot show (hidden at every photo's angle, or marked assumed in the spec) is not a mismatch: do not change it on a guess. Mention it in the summary instead.
 - First check the model is the right way up and not mirrored.
 An empty list means the model matches.

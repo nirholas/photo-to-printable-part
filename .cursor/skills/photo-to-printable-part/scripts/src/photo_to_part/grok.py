@@ -158,6 +158,20 @@ def _data_url(jpeg: bytes) -> str:
     return "data:image/jpeg;base64," + base64.b64encode(jpeg).decode("ascii")
 
 
+class ApiError(RuntimeError):
+    """An xAI API call that failed for a reason retrying won't fix: a wrong key, no credit
+    left, a refused request. A RuntimeError, so the CLI and the eval runner report it cleanly."""
+
+
+def api_error(step: str, error: Exception) -> ApiError:
+    """A one-line message from a gRPC error (its status code and details), not a dump of it."""
+    code = getattr(error, "code", None)
+    details = getattr(error, "details", None)
+    status = getattr(code(), "name", str(code())) if callable(code) else type(error).__name__
+    message = details() if callable(details) else str(error)
+    return ApiError(f"{step}: the xAI API refused the call ({status}): {message}")
+
+
 @dataclass
 class XaiModel:
     """The live model, through ``xai-sdk``."""
@@ -243,7 +257,7 @@ class XaiModel:
                         charged,
                     ) from error
                 if "UNAVAILABLE" not in str(error):
-                    raise
+                    raise api_error(step, error) from error
                 last_error = error
                 time.sleep(2 ** (attempt + 1))
         else:

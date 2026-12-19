@@ -10,6 +10,7 @@ from pydantic import ValidationError
 from photo_to_part.grok import (
     ASSUMED_REASONING_TOKENS,
     DEFAULT_MODEL,
+    ApiError,
     Budget,
     BudgetExceededError,
     CallTimedOutError,
@@ -112,7 +113,7 @@ def test_replay_rejects_a_fixture_of_the_wrong_shape(tmp_path: Path) -> None:
 class _FakeChat:
     """Stands in for ``xai_sdk`` chat: raises the queued errors, then answers."""
 
-    def __init__(self, errors: list[str]) -> None:
+    def __init__(self, errors: list[str | Exception]) -> None:
         self.errors = errors
         self.calls = 0
         self.efforts: list[str] = []
@@ -120,7 +121,8 @@ class _FakeChat:
     def parse(self, shape: type[Review]) -> tuple[SimpleNamespace, Review]:
         self.calls += 1
         if self.errors:
-            raise RuntimeError(self.errors.pop(0))
+            queued = self.errors.pop(0)
+            raise queued if isinstance(queued, Exception) else RuntimeError(queued)
         record = json.loads((BRACKET / "review-3.json").read_text())
         usage = SimpleNamespace(
             prompt_text_tokens=100,
@@ -234,3 +236,29 @@ def test_only_answers_from_grok_count_as_written_by_grok(tmp_path: Path) -> None
     assert written_by_grok(XaiModel())
     assert "written with Grok (grok-4.7)" in header("x", get_material("PLA"), "grok-4.7")
     assert "Grok" not in header("x", get_material("PLA"), "grok-4.7", by_grok=False)
+
+
+class _RpcError(Exception):
+    """Shaped like grpc's error for a wrong key: a status code and details."""
+
+    def code(self) -> SimpleNamespace:
+        return SimpleNamespace(name="INVALID_ARGUMENT")
+
+    def details(self) -> str:
+        return "Incorrect API key provided."
+
+    def __str__(self) -> str:
+        return "<_InactiveRpcError of RPC that terminated with: status = INVALID_ARGUMENT ...>"
+
+
+def test_a_refused_call_is_one_clear_error_not_a_grpc_dump(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    chat = _FakeChat([_RpcError()])
+    _fake_client(monkeypatch, chat)
+    with pytest.raises(ApiError) as caught:
+        XaiModel(budget=Budget(cap_usd=1.0)).ask("read", "s", [], Review)
+    assert str(caught.value) == (
+        "read: the xAI API refused the call (INVALID_ARGUMENT): Incorrect API key provided."
+    )
+    assert isinstance(caught.value, RuntimeError) and chat.calls == 1  # not retried
