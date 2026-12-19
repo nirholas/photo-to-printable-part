@@ -9,8 +9,9 @@ All notable changes to this project are documented here. The format follows
 ### Fixed
 
 - `eval/score.py` matched the wrong parameters on live runs: `outer_race_id`
-  stood in for a bearing's outer diameter and `od_chamfer_w` for its width, so
-  a live 608 with every size right scored 37% mean error. Chamfer, fillet,
+  stood in for a bearing's outer diameter, `od_chamfer_w` for its width and
+  `mounting_hole_spacing` for a NEMA 17 screw hole, so a live 608 with every
+  size right scored 37% mean error and the plate 811.8%. Chamfer, fillet,
   clearance, gap and overlap parameters are now skipped, and the truth patterns
   try specific names first. Offline scores are unchanged.
 - Replaying live recordings with `eval/run.py --fixtures` labelled the results
@@ -29,7 +30,9 @@ All notable changes to this project are documented here. The format follows
   `grok-4.7` calls (high 23,000, low 900, medium 12,000 unmeasured) instead of
   3,000 / 600 / 1,500. Offline estimates went from about $0.08 to $0.44 per
   part, in line with the $0.37 to $0.71 the API reported.
-- The README and build notes report the live test-set results so far.
+- The live test set is complete: all eight objects ran on `grok-4.7`
+  (30/30 features, 11.0% mean dimensional error, 5/8 printable, $6.88 in all).
+  The README and build notes report and explain the results.
 
 ## [0.1.0] - 2026-12-19
 

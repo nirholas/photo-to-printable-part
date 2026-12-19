@@ -41,6 +41,4 @@ and a copyable Cursor skill at
 - `ruff check .` and `ruff format --check .`
 - `mypy` (strict, no issues)
 - `python eval/run.py` (offline replay of the test set)
-- LIVE_LINE
-
-[Replace LIVE_LINE with the live eval result, e.g. "`python eval/run.py --live`: N/8 printable, mean dimensional error X%, $Y total", once it has been run with a key.]
+- `python eval/run.py --live` on `grok-4.7`, all 8 objects: 30/30 features found, mean dimensional error 11.0%, 5/8 printable, $6.88 in total (retries and cut-off calls included), 10-52 minutes per part
