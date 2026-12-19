@@ -5,12 +5,16 @@
     python eval/run.py --only 608-bearing --live --max-usd 2
     python eval/run.py --live --max-usd 7 --jobs 4   # four parts at a time, $0.875 each
     python eval/run.py --live --resume 20261219-092948 --only din-rail --max-usd 1
+    python eval/run.py --fixtures eval/recordings/20261219-092948 --only m8-hex-nut  # replay
 
-Offline runs replay the answers in eval/fixtures/<object>/. Live runs record
-Grok's answers into eval/recordings/<timestamp>/<object>/ (replay them later
-with --fixtures) and add their cost to eval/spend.json, which carries the
-running total for the whole project against the $10 cap. A live run's cap is split
-evenly between its parts, so parts can run in parallel (--jobs) without sharing a budget.
+Offline runs replay the answers in eval/fixtures/<object>/ and write
+results-offline.md. Live runs record Grok's answers into
+eval/recordings/<timestamp>/<object>/ and write results-live.md. Replaying a
+recording with --fixtures costs nothing, reports the time Grok took when it was
+recorded, and writes results-replay.md. Live runs add their cost to eval/spend.json,
+which carries the running total for the whole project against the $10 cap. A live
+run's cap is split evenly between its parts, so parts can run in parallel (--jobs)
+without sharing a budget.
 """
 
 from __future__ import annotations
@@ -138,7 +142,7 @@ def run_object(
         if resume:
             model = resuming = ResumingModel(recording)
     else:
-        model = ReplayModel(fixtures / obj.name, name=model_name)
+        model = replay = ReplayModel(fixtures / obj.name, name=model_name)
     request = Request(
         photos=sorted((obj / "photos").glob("photo-*.jpg")),
         known=[parse_known(k) for k in truth["known"]],
@@ -148,13 +152,16 @@ def run_object(
         name=obj.name,
         out_root=out_root,
     )
-    outcome: dict[str, Any] = {"name": obj.name, "score": None, "error": None}
+    outcome: dict[str, Any] = {"name": obj.name, "score": None, "error": None, "origins": []}
     try:
         result = run(request, model, say=lambda m: print(f"  [{obj.name}] {m}", flush=True))
         score = score_run(truth, result.out_dir, result.report)
         if resuming is not None:
             # Steps replayed from the earlier run took real time then; count it.
             score.seconds += resuming.replayed_seconds
+        if budget is None and replay.origins == {"live"}:
+            # A replayed live recording: report the time Grok took when it was recorded.
+            score.seconds += replay.recorded_seconds
         outcome["score"] = score
     except BudgetExceededError as error:
         outcome["error"] = f"stopped at the ${cap:.2f} cap for this part: {error}"
@@ -162,7 +169,24 @@ def run_object(
         # RuntimeError covers API failures, such as a call cut off by the timeout.
         outcome["error"] = str(error)
     outcome["spent"] = budget.spent_usd if budget else 0.0
+    if budget is None:
+        outcome["origins"] = sorted(replay.origins)
     return outcome
+
+
+def replay_label(origins: set[str], fixtures: Path, model_name: str) -> tuple[str, str]:
+    """The heading for a replayed run's results, and the results file name to write."""
+    if origins == {"live"}:
+        return f"Replay of live recordings in {fixtures.name}, {model_name}", "results-replay"
+    if "live" in origins:
+        return (
+            f"Replay of {fixtures.name}: mixed live and hand-authored answers",
+            "results-replay",
+        )
+    return (
+        "Offline replay of hand-authored fixtures (not Grok output; see eval/README.md)",
+        "results-offline",
+    )
 
 
 def main() -> None:
@@ -255,14 +279,15 @@ def main() -> None:
                 failures |= {k: v for k, v in data["failures"].items() if k not in rerun}
                 scores.sort(key=lambda s: s.object)
 
-    label = (
-        f"Live run {stamp}{' (resumed)' if args.resume else ''}, {args.model}"
-        if args.live
-        else "Offline replay of hand-authored fixtures (not Grok output; see eval/README.md)"
-    )
+    if args.live:
+        label = f"Live run {stamp}{' (resumed)' if args.resume else ''}, {args.model}"
+        results_name = "results-live"
+    else:
+        origins = {origin for o in ordered for origin in o["origins"]}
+        label, results_name = replay_label(origins, args.fixtures, args.model)
     text = table(scores, failures, label)
     print("\n" + text)
-    results = HERE / ("results-live.md" if args.live else "results-offline.md")
+    results = HERE / f"{results_name}.md"
     results.write_text(text, encoding="utf-8")
     (results.with_suffix(".json")).write_text(
         json.dumps(

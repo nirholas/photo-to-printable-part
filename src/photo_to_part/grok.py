@@ -93,9 +93,11 @@ def estimate_image_tokens(width: int, height: int) -> int:
     return (tiles + 1) * 256
 
 
-# Reasoning tokens assumed for a replayed answer that has no recorded count. Grok's real counts
-# vary widely; these keep fixture-run estimates in a plausible range and are labelled as estimates.
-ASSUMED_REASONING_TOKENS = {"low": 600, "medium": 1500, "high": 3000}
+# Reasoning tokens assumed for a replayed answer that has no recorded count, from the live
+# grok-4.7 calls in eval/recordings/20261219-092948: high is the median of 17 read, write and
+# review calls (range 9,612-47,634); low is the median of 3 fix and revise calls (830-10,056).
+# No live call ran at medium effort, so medium is set midway between the two.
+ASSUMED_REASONING_TOKENS = {"low": 900, "medium": 12000, "high": 23000}
 
 
 # Output tokens per second while reasoning, an upper bound: live grok-4.7 calls ran at 39-41
@@ -336,12 +338,15 @@ class ReplayModel:
 
     A fixture whose ``origin`` is ``authored`` was written by hand (see
     eval/README.md); its token counts are estimates, so its cost is too.
+    ``recorded_seconds`` adds up how long the live answers took when they were
+    recorded, so a replayed live run can report its true time.
     """
 
     folder: Path
     name: str = DEFAULT_MODEL
     log: list[Exchange] = field(default_factory=list)
     origins: set[str] = field(default_factory=set)  # "live" or "authored", per answer replayed
+    recorded_seconds: float = 0.0
 
     def ask(
         self, step: str, system: str, parts: list[Part], shape: type[T], effort: Effort = "high"
@@ -369,6 +374,8 @@ class ReplayModel:
             usage.reasoning_tokens = usage.reasoning_tokens or ASSUMED_REASONING_TOKENS[effort]
             usage.cost_usd = estimate_cost(usage, self.name)
             usage.cost_source = "estimate"
+        if record.get("origin") == "live":
+            self.recorded_seconds += usage.seconds
         usage.seconds = 0.0
         self.log.append(Exchange(step, parsed.model_dump(), usage))
         return parsed, usage

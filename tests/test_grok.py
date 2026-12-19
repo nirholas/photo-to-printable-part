@@ -86,6 +86,21 @@ def test_replay_keeps_live_usage(tmp_path: Path) -> None:
     assert usage.cost_usd == 0.0123 and usage.cost_source == "api"
 
 
+def test_replay_adds_up_the_time_of_live_recordings(tmp_path: Path) -> None:
+    for step, seconds in (("review-1", 600.0), ("review-2", 45.5)):
+        record = json.loads((BRACKET / "review-3.json").read_text())
+        record["origin"] = "live"
+        record["usage"] = {"cost_usd": 0.01, "seconds": seconds}
+        (tmp_path / f"{step}.json").write_text(json.dumps(record))
+    live = ReplayModel(tmp_path)
+    _review, usage = live.ask("review-1", "s", [], Review)
+    live.ask("review-2", "s", [], Review)
+    assert usage.seconds == 0.0 and live.recorded_seconds == 645.5
+    authored = ReplayModel(BRACKET)
+    authored.ask("review-3", "s", [], Review)
+    assert authored.recorded_seconds == 0.0
+
+
 def test_replay_rejects_a_fixture_of_the_wrong_shape(tmp_path: Path) -> None:
     (tmp_path / "read.json").write_text(
         json.dumps({"response": {"summary": "x", "mismatches": []}})

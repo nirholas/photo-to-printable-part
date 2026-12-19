@@ -27,7 +27,9 @@ credits are in `../NOTICE`.
 
 - **Feature found and dimensional error.** For each truth feature, the first
   parameter in the final `part.py` whose name matches one of the feature's
-  patterns is compared with the truth. A value inside the feature's `band_mm`
+  patterns, tried in order, is compared with the truth. Parameters that size a
+  chamfer, fillet, clearance, gap or overlap are skipped: they are never the
+  feature itself. A value inside the feature's `band_mm`
   counts as exact (an M3 hole at 3.0 mm nominal or 3.4 mm clearance are both
   right). No matching parameter means the feature was not found.
 - **Bounding box error.** The final mesh's extents, sorted, against the truth's.
@@ -42,7 +44,12 @@ python eval/run.py                    # offline: replays eval/fixtures, no key, 
 python eval/run.py --live --jobs 4    # calls Grok, 4 parts at a time; records answers in eval/recordings/
 python eval/run.py --live --only 608-bearing --max-usd 1
 python eval/run.py --live --resume <timestamp> --only din-rail --max-usd 1
+python eval/run.py --fixtures eval/recordings/<timestamp>   # score a live run again, free
 ```
+
+Offline runs write `results-offline.md`, live runs `results-live.md`, and
+replays of live recordings `results-replay.md`, each with a `.json` twin. A
+replayed live run reports the time Grok took when it was recorded.
 
 Live runs add their cost to `spend.json` and refuse to start once the project's
 $10 total is used. A run's `--max-usd` is split evenly between its parts, and each
@@ -58,9 +65,8 @@ new cost, and only the missing ones call Grok.
 
 ## About the offline fixtures
 
-There was no xAI API key when this example was built, so the answers in
-`fixtures/` are **not Grok output**. They were written by hand, standing in for
-the model: a spec read from each photo and the given measurement, a build123d
+The answers in `fixtures/` are **not Grok output**. They were written by hand
+before an xAI API key was available, standing in for the model: a spec read from each photo and the given measurement, a build123d
 body, and a review written after comparing the round-1 renders with the photos.
 Each file says `"origin": "authored"`.
 
@@ -71,9 +77,9 @@ object: photos, spec, sandboxed build, renders, review, printability, report and
 scoring. The one informative miss is `6304-bearing`, where a width that cannot
 be seen was taken from the standard and is 2 mm off.
 
-The numbers that matter come from `python eval/run.py --live`, which writes
-`results-live.md`. Its recordings can be replayed later with
-`python eval/run.py --fixtures eval/recordings/<timestamp>`.
+The numbers that matter come from `python eval/run.py --live`. The live run so
+far is in `recordings/20261219-092948/`, and its scores are in
+`results-replay.md` and the README.
 
 Costs in the offline table are estimates: image tokens from xAI's last
 published rule (448 px tiles, 256 tokens each), text at about 4 characters per
