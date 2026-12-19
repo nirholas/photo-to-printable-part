@@ -1,5 +1,15 @@
 # Photo to Printable Part
 
+[![CI](https://github.com/nirholas/photo-to-printable-part/actions/workflows/ci.yml/badge.svg)](https://github.com/nirholas/photo-to-printable-part/actions/workflows/ci.yml)
+[![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
+[![Python 3.12+](https://img.shields.io/badge/python-3.12%2B-blue.svg)](pyproject.toml)
+[![CAD: build123d](https://img.shields.io/badge/CAD-build123d-orange.svg)](https://github.com/gumyr/build123d)
+[![Model: Grok (xAI)](https://img.shields.io/badge/model-Grok%20(xAI)-black.svg)](https://docs.x.ai)
+
+**Turn phone photos of a broken part and one measurement into a 3D-printable
+replacement: parametric CAD (build123d), STEP, STL and 3MF, plus a printability
+report.**
+
 Take one to four phone photos of a broken or missing part (a shelf bracket, a
 knob, a clip, a cable holder, a hinge pin) and give one measurement you know,
 like "the hole is 8 mm". Grok reads the photos, writes the part as parametric
@@ -178,8 +188,10 @@ directory, CPU, memory and file-size limits, no API key in the environment, no
 network through `unshare` on Linux or `sandbox-exec` on macOS, and the child's
 output discarded or capped); and allowlisted outputs. `report.json` records
 which network isolation was used, and the run warns if there was none. The tests try each escape with the AST check on, then
-again with it off to prove the runtime layers hold by themselves. Details and
-residual risks are in [SECURITY-REVIEW.md](SECURITY-REVIEW.md).
+again with it off to prove the runtime layers hold by themselves. The layers are
+described in detail at the top of
+[`src/photo_to_part/sandbox.py`](src/photo_to_part/sandbox.py). To report a
+vulnerability, see [SECURITY.md](SECURITY.md).
 
 That's enough for running it on your own photos. For a service that runs
 strangers' requests, also put the child in a container or microVM.
@@ -314,3 +326,20 @@ skill/SKILL.md      source of the Cursor skill
 eval/               the test set, scorer and runner
 tests/              pytest suite and fixtures
 ```
+
+## Contributing
+
+Issues and pull requests are welcome. See [CONTRIBUTING.md](CONTRIBUTING.md)
+for setup and checks, and [AGENTS.md](AGENTS.md) if you work on the code with an
+AI coding agent. For security problems, follow [SECURITY.md](SECURITY.md)
+instead of opening a public issue.
+
+## Citation
+
+If you use this in research or writing, GitHub's "Cite this repository" button
+gives a citation from [CITATION.cff](CITATION.cff).
+
+## License
+
+Code under the [MIT License](LICENSE). Third-party photos in `eval/objects/`
+keep their own licenses, listed in [NOTICE](NOTICE).

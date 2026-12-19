@@ -23,7 +23,7 @@ stop the common escapes on its own:
    only if they are regular files under a size cap.
 
 This is a teaching example, not a hardened service. For untrusted users on a
-shared server, also run the child in a container or VM. See SECURITY-REVIEW.md.
+shared server, also run the child in a container or VM.
 """
 
 from __future__ import annotations

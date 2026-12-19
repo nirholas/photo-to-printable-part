@@ -24,7 +24,7 @@ commands that produced them, the dependency and license audit, and what review f
 | D2 | `xai-sdk==1.21.0`, `chat.parse(PydanticModel)` for structured output, `image(data_url, detail="high")` | The official SDK. `Response.usage` carries `prompt_image_tokens` and the cost in USD ticks, so live cost is reported by the API, not guessed. |
 | D3 | Python >= 3.12 | build123d 0.15.0, the latest, requires it. |
 | D4 | Renderer: a numpy z-buffer rasterizer + Pillow | Must run headless, without a GPU, on Linux and macOS, from pip alone. VTK and pyrender need OSMesa or EGL system libraries that pip does not reliably provide on both; matplotlib 3D sorts whole triangles and draws hidden faces on concave parts. Scanline spans in numpy render a 4-view sheet in about 1 s. |
-| D5 | Sandbox in 4 layers: AST allowlist, restricted child interpreter (builtins table, filtered build123d, audit hook), OS limits (rlimits, temporary working directory, scrubbed environment, `unshare -rn` on Linux or `sandbox-exec` on macOS), allowlisted outputs | Each layer alone stops the common escapes; the tests run every escape with the AST layer on, and again with it off. See [SECURITY-REVIEW.md](../SECURITY-REVIEW.md). |
+| D5 | Sandbox in 4 layers: AST allowlist, restricted child interpreter (builtins table, filtered build123d, audit hook), OS limits (rlimits, temporary working directory, scrubbed environment, `unshare -rn` on Linux or `sandbox-exec` on macOS), allowlisted outputs | Each layer alone stops the common escapes; the tests run every escape with the AST layer on, and again with it off. See [sandbox.py](../src/photo_to_part/sandbox.py). |
 | D6 | `sys._getframe` is not blocked by the audit hook | build123d's builders (`BuildPart`) call it to find the active context. Model code cannot name `sys` or reach frames (AST check, no globals), so blocking it buys nothing and breaks every build. |
 | D7 | The child starts with `python -I -c <bootstrap> workdir package_root`, not `-m` | `-I` drops PYTHONPATH and the current directory from `sys.path`; passing the package folder explicitly keeps isolation and also works from the copied Cursor skill, where the package is not installed. |
 | D8 | License MIT | Simple and compatible with both cookbooks. |
@@ -152,5 +152,5 @@ has a test where one applies:
   pins at nominal size), hidden internal features and depths seen only face-on (taken from
   standards or guessed, marked `assumed` with questions).
 - Live calls are slow: each high-effort step takes minutes, almost all of it reasoning.
-- The 3MF writer needs ctypes during export (see [SECURITY-REVIEW.md](../SECURITY-REVIEW.md),
-  residual risks).
+- The 3MF writer drives lib3mf through ctypes, so the audit hook allows ctypes during the export
+  phase, and only while no model-written code is on the call stack (`sandbox_child.py`).

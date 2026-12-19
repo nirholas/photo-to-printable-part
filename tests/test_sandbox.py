@@ -238,7 +238,7 @@ def test_memory_limit(tmp_path: Path) -> None:
 def test_network_is_isolated() -> None:
     name, prefix = network_isolation()
     if name == "none":
-        pytest.skip("no unshare or sandbox-exec on this machine; see SECURITY-REVIEW.md")
+        pytest.skip("no unshare or sandbox-exec on this machine")
     probe = (
         "import socket\n"
         "s = socket.socket(socket.AF_INET, socket.SOCK_STREAM)\n"
