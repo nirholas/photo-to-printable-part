@@ -236,3 +236,10 @@ def test_a_spend_ledger_of_your_own(tmp_path: Path) -> None:
     run.record_spend(0.5, "second", ledger)
     assert run.spent_so_far(ledger) == 0.75
     assert [r["note"] for r in json.loads(ledger.read_text())["runs"]] == ["first", "second"]
+
+
+def test_a_centre_bore_is_not_the_centre_boss() -> None:
+    # Live grok-4.7, 2026-12-19: center_bore_d = 4.2 was exact, but "center" matched
+    # center_boss_w = 8.5 first and scored a 102% error.
+    params = {"profile_w": 20.0, "center_boss_w": 8.5, "slot_mouth_w": 6.0, "center_bore_d": 4.2}
+    assert _matches("2020-extrusion", params)["centre bore"] == "center_bore_d"
