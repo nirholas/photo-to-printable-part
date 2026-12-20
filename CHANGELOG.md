@@ -23,6 +23,37 @@ All notable changes to this project are documented here. The format follows
   request) escaped as a raw gRPC error: the CLI printed a traceback, and the
   eval runner would have stopped instead of failing that part. It is now a
   one-line `ApiError` with the status and the API's message, and is not retried.
+- `--model grok-4.20-0309-reasoning` (and `-non-reasoning`, `-multi-agent-0309`)
+  failed at the first call: these models refuse `reasoning_effort`. They are
+  now called without it, and any other model that refuses it is asked again
+  without it. They have prices in `PRICES`, and aliases such as
+  `grok-4.7-latest` are priced by their base name.
+- An answer that didn't fit the requested shape raised inside `chat.parse()`
+  before its cost was read, so a billed call went uncounted. The call now
+  uses `response_format` and `sample()`, charges the budget, then validates.
+- `PartSpec.check()` refused a spec that listed one shared parameter (both
+  flanges' `plate_t = 5`) under two features. Only a name with two different
+  values is refused now.
+- The fix step was told `part.py` line numbers (header included) while shown
+  only the body, so it looked 14 lines off. Errors are renumbered to the body
+  and the failing line is quoted.
+- `eval/run.py`: an unexpected error in one part escaped the process pool and
+  lost every part's spend from the ledger; it now fails only that part. The
+  2020 extrusion's centre bore was scored against `center_boss_w` instead of
+  `center_bore_d`.
+- `tests/test_sandbox.py::test_runtime_blocks_reading_through_dotdot` failed in
+  a deeply nested virtualenv (the sandbox was right; the test's path stopped
+  short of `/`).
+
+### Added
+
+- `eval/run.py --spend-file`, `--project-cap` and `--recordings`, so a clone
+  keeps its own spend ledger and recordings instead of the maintainers'
+  `eval/spend.json` ($9.30 of its $10 used).
+- The CLI prints what a failed live run spent, and flushes its progress lines.
+- README: models checked live with cost and time per run, a live-testing
+  path from one call to the whole test set, and limits (network isolation on
+  Ubuntu 23.10+, runs that can't resume, scale misreads).
 
 ### Changed
 

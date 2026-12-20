@@ -64,6 +64,36 @@ printer's build volume; `--rounds` (default 3) caps the review rounds;
 `--model` or `XAI_MODEL` changes the model (default `grok-4.7`); `--record DIR`
 saves every answer as a fixture you can `--replay` later.
 
+A live run is slow: each step is one structured-output call, and at high
+reasoning effort `grok-4.7` thinks for 1 to 20 minutes per call. Expect 10 to
+50 minutes and $0.20 to $1.20 per part (see [Models and cost](#models-and-cost)).
+Progress lines are printed as each step finishes; a run that stops part-way
+says what it had spent.
+
+## Models and cost
+
+`grok-4.7` is the default and the model the test set was measured on. Any xAI
+chat model that takes images and structured output works with `--model`.
+Checked live on 2026-12-19, with one structured image call each and, where
+noted, a full run:
+
+| Model | Works | Notes |
+| --- | --- | --- |
+| `grok-4.7` (default) | yes | Full runs of all eight test objects and the bracket: $0.20 to $0.87 per part (median about $0.39), 10 to 40 minutes. |
+| `grok-4.6` | yes | Structured image call only. Same price as 4.7. |
+| `grok-4.5` | yes | Structured image call only. Reported 0 reasoning tokens at every effort. |
+| `grok-4.3` | yes | Full run on the 6304 bearing: $0.10, 6 minutes, 5 calls, printable; bore and width taken from ISO 15, like 4.7. |
+| `grok-4.20-0309-reasoning` | yes | Refuses `reasoning_effort`, so it is called without it. Full run on the bracket: $0.28, 11 minutes, printable, but every size read about 1.5 times too large. |
+| `grok-4.20-0309-non-reasoning`, `grok-4.20-multi-agent-0309` | yes | Structured image call only, without `reasoning_effort`. The multi-agent model bills about six times the image tokens. |
+
+The `grok-imagine-*` image and video models are not used. Prices are in
+`PRICES` in [`grok.py`](src/photo_to_part/grok.py) and are used only to
+estimate replayed runs; live runs record the cost the API reports for each
+call (`usage.total.cost_usd` in `report.json`). `--max-usd` is checked before
+each call, so a run can end up to one call over it. A call cut off by the
+30-minute timeout may still be billed, so it is counted at an upper bound
+(30 minutes of output at 50 tokens/s, about $0.54 on `grok-4.7`).
+
 ## What you get
 
 `output/<name>/` holds:
@@ -341,6 +371,17 @@ of it reasoning: `read` 622 s, `write` 638 s, `review-1` 191 s.
   distortion, and a known size in the same plane as the features help most.
 - Every important size should be checked with calipers before printing
   something that has to fit. `rebuild` makes that correction quick.
+- Scale comes only from `--known`. A model can still misjudge the other sizes
+  against it: `grok-4.20-0309-reasoning` read the test bracket about 1.5 times
+  too large while matching the given 5 mm hole.
+- A live run takes minutes per call and can't be resumed from the CLI; a run
+  that stops part-way keeps what it recorded with `--record`, but starts over.
+  (`eval/run.py --resume` can resume test-set runs.)
+- Network isolation needs unprivileged user namespaces on Linux. Ubuntu 23.10
+  and later restrict them by default (`kernel.apparmor_restrict_unprivileged_userns=1`),
+  so `unshare` fails there and the build runs without network isolation; the
+  run warns and `report.json` says `"network_isolation": "none"`. The other
+  sandbox layers still apply.
 
 ## Copy as a Cursor skill
 
@@ -366,7 +407,7 @@ chat, attach or point to the photos, and give a measurement. Regenerate the copy
 ## Tests
 
 ```bash
-python -m pytest -q            # 187 passed, 1 deselected (the live test), no API calls
+python -m pytest -q            # 198 passed, 1 skipped, 1 deselected (the live test), no API calls
 ruff check . && ruff format --check .
 mypy
 python eval/run.py             # the test set, offline (make eval)
@@ -374,6 +415,33 @@ python eval/run.py --live      # the test set on Grok, needs XAI_API_KEY (make e
 PHOTO_TO_PART_LIVE=1 python -m pytest -m live   # one live call, needs XAI_API_KEY
 make demo                      # the video and screenshots in docs/, from a run
 ```
+
+### Testing live
+
+Live runs spend money on your key; none of the checks above need one. From
+cheapest to most thorough:
+
+```bash
+export XAI_API_KEY="xai-..."
+# 1. One read call on a washer photo (about $0.10 and 5 minutes on grok-4.7).
+PHOTO_TO_PART_LIVE=1 python -m pytest -m live
+# 2. One part end to end, every answer recorded so it can be replayed for free.
+photo-to-part tests/fixtures/bracket/photo-1.jpg --known "hole diameter = 5 mm" \
+  --purpose "small shelf bracket" --max-usd 1 --out /tmp/ptp-out --record /tmp/ptp-rec \
+  > /tmp/ptp.log 2>&1 &
+photo-to-part tests/fixtures/bracket/photo-1.jpg --known "hole diameter = 5 mm" \
+  --replay /tmp/ptp-rec --out /tmp/ptp-replay      # free
+# 3. The whole test set, scored against the truth: about $3.50 and 40 minutes
+#    with all eight parts at once. Keep your ledger and recordings out of the tree.
+python eval/run.py --live --jobs 8 --max-usd 6 \
+  --spend-file ~/ptp-spend.json --recordings /tmp/ptp-recordings
+python eval/run.py --fixtures /tmp/ptp-recordings/<stamp>   # score it again, free
+```
+
+`--model grok-4.3` makes step 2 cost about a tenth as much. A live eval run
+writes `eval/results-live.md` over the committed one; see
+[`eval/README.md`](eval/README.md) for the ledger, the caps and replaying
+older recordings.
 
 The tests never call the API. They cover the sandbox (each escape, with the
 AST check on and off, plus the resource limits and the network namespace), a

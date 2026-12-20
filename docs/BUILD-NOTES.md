@@ -55,6 +55,11 @@ commands that produced them, the dependency and license audit, and what review f
 | D33 | The review rules say that a size the photos cannot show (hidden at every angle, or marked assumed) is not a mismatch; it goes in the summary instead | The DIN rail's review changed a hidden depth it had read correctly (7.5 mm) to the 15 mm TH35 variant. |
 | D34 | The review prompt names the material and says never to suggest a wall, rib or lip thinner than its minimum, even where the real part is thinner | On the rerun, the shelf pin's second review asked for a 0.8 mm collar in PETG; that round failed the wall check (D31 kept the round before it). |
 | D35 | An API error that retrying won't fix (wrong key, no credit, refused request) becomes a one-line `ApiError` naming the gRPC status and the API's message, and is not retried | With a wrong key, the CLI printed a full gRPC traceback: the raw `RpcError` is not a `RuntimeError`, so the CLI and the eval runner did not catch it. |
+| D36 | Models whose name starts with `grok-4.20` are called without `reasoning_effort`; any other model that answers INVALID_ARGUMENT naming `reasoningEffort` is asked again without it, once per model | Checked live 2026-12-19: all three grok-4.20 models refuse the parameter before doing any work (not billed); grok-4.3 to 4.7 accept it. A model without it gets no medium-effort retry after a timeout, since the retry would be the same call. |
+| D37 | Structured answers come from `chat.create(response_format=Shape)` and `sample()`, validated after the cost is charged, instead of `chat.parse()` | `parse()` validates before returning the response, so an answer that didn't fit left a billed call out of the budget. |
+| D38 | A dimension name repeated with the same value is one shared parameter; only different values under one name are refused | grok-4.20-0309-reasoning listed `plate_t = 5` under both flanges and `hole_d = 5` under both holes, and the run stopped after a paid read. |
+| D39 | The fix prompt gets build errors renumbered to the body's lines, with the failing line quoted | The body follows a 14-line header in `part.py`, and build123d messages such as "Expected floats" don't say where; a live grok-4.20 run failed both fixes looking at the wrong line, and built after one fix once the line was quoted. |
+| D40 | `eval/run.py --spend-file/--project-cap/--recordings` | `eval/spend.json` is the maintainers' ledger; a clone should not inherit their spend, nor write recordings into the tree by default when testing. |
 
 ## Evidence
 
@@ -88,7 +93,7 @@ commands that produced them, the dependency and license audit, and what review f
 
 ### Tests, lint and types
 
-- `python -m pytest -q`: **187 passed, 1 skipped, 1 deselected**. The deselected one is the live
+- `python -m pytest -q`: **198 passed, 1 skipped, 1 deselected**. The deselected one is the live
   test (`-m live`, which needs `XAI_API_KEY` and `PHOTO_TO_PART_LIVE=1`). The skipped one needs
   `unshare -rn`, which the container used here does not allow; it runs where network namespaces
   are available.
