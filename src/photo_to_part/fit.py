@@ -48,7 +48,7 @@ FOCAL = (0.95, 0.35)  # usual focal length over the photo's long side, and its s
 ANGLE_SIGMA = math.radians(15)  # how far off the angle Grok names usually is
 CAMERA = 7  # azimuth, elevation, roll, log distance, log focal length, aim right, aim up
 MAX_SIZES = 24
-BOX_OFF = 0.1  # how far off a side of Grok's box may be, as a share of its longer side
+BOX_OFF = 0.08  # how far off a side of Grok's box may be, as a share of its longer side
 MARKS = 400  # points on the photo's own edges, to see which the part leaves unexplained
 UNSEEN = 0.25  # a size whose edges leave it less certain than this share of itself is not visible
 STARTS = 5  # cameras to start from
@@ -65,6 +65,7 @@ class Fit:
     unseen: set[str] = field(default_factory=set)  # sizes that move next to no visible edge
     views: list[PhotoView] = field(default_factory=list)
     on_edge: float = 0.0  # share of the drawn edges that lie on an edge in the photo
+    off: list[int] = field(default_factory=list)  # photos the model could not be matched to
     note: str = ""  # why the fit was not used; empty when it was
 
     def settled(self) -> set[str]:
@@ -399,7 +400,7 @@ def _step(
     names = list(model.grow)
     n = len(names) + CAMERA * len(photos)
     mesh = model.at(state.change)
-    rows, goals, scales = [], [], []
+    rows, goals, scales, held = [], [], [], []
     for i, (photo, camera) in enumerate(zip(photos, state.cameras, strict=True)):
         edges = _edges(mesh, camera, photo.size, whole)
         off = _snap(photo, edges, window)
@@ -421,6 +422,7 @@ def _step(
             block[:, len(names) + CAMERA * i + j] = np.einsum("ij,ij->i", moved, across) / 1e-4
         rows.append(block)
         goals.append(off[ok])
+        held.append(_hold_in_box(photo, camera, mesh, model, state, names, i, n, whole))
         # Neighbouring points share their errors, so many of them count as READINGS.
         scales.append(np.full(len(solid), min(1.0, READINGS / max(len(solid), 1))))
     a, goal, scale = np.concatenate(rows), np.concatenate(goals), np.concatenate(scales)
@@ -440,13 +442,19 @@ def _step(
         pull[at + 2] = -float(camera[2]) * 30
         pull[at + 4] = -(float(camera[4]) - math.log(FOCAL[0])) * FOCAL[1] ** -2
 
+    box_pull, box_goal = np.zeros((n, n)), np.zeros(n)
+    for block, miss, weigh in held:
+        box_pull += (block * weigh[:, None]).T @ block
+        box_goal += (block * weigh[:, None]).T @ miss
+    prior_and_box = np.diag(prior) + box_pull
+
     sigma = EDGE_SIGMA * SIDE
     loose = max(sigma, window * SIDE / 4)
     x = np.zeros(n)
     for _ in range(6):  # reweighted least squares: points far from any agreement count less
         weight = scale / (1 + ((goal - a @ x) / loose) ** 2) / loose**2
-        normal = (a * weight[:, None]).T @ a + np.diag(prior)
-        x = np.linalg.solve(normal, (a * weight[:, None]).T @ goal + pull)
+        normal = (a * weight[:, None]).T @ a + prior_and_box
+        x = np.linalg.solve(normal, (a * weight[:, None]).T @ goal + pull + box_goal)
     # How well the sizes are known, at the scatter the edges really have.
     left = np.abs(goal - a @ x)
     close = left < 3 * loose
@@ -463,6 +471,44 @@ def _step(
         for i, camera in enumerate(state.cameras)
     ]
     return _State(change, cameras, covariance[:k, :k], state.named)
+
+
+def _hold_in_box(
+    photo: _Photo,
+    camera: Array,
+    mesh: trimesh.Trimesh,
+    model: _Model,
+    state: _State,
+    names: list[str],
+    i: int,
+    n: int,
+    whole: float,
+) -> tuple[Array, Array, Array]:
+    """The four sides of the part's outline against the box Grok gave: a loose pull that keeps the
+    part from sliding off it to chase stray edges. Sides already within the box's own error are
+    let be."""
+    vertices = np.asarray(mesh.vertices)
+    seen = _project(camera, vertices, photo.size, whole)[:, :2]
+    pick = [seen[:, 0].argmin(), seen[:, 1].argmin(), seen[:, 0].argmax(), seen[:, 1].argmax()]
+    axis = np.array([0, 1, 0, 1])
+    four = np.arange(4)
+    now = seen[pick, axis]
+    block = np.zeros((4, n))
+    for k, name in enumerate(names):
+        push = model.grow[name][pick] * (
+            math.exp(state.change[name]) if name in model.factors else 1.0
+        )
+        moved = _project(camera, vertices[pick] + push * 0.01, photo.size, whole)[four, axis]
+        block[:, k] = (moved - now) / 0.01
+    for j in range(CAMERA):
+        ahead = camera.copy()
+        ahead[j] += 1e-4
+        moved = _project(ahead, vertices[pick], photo.size, whole)[four, axis]
+        block[:, len(names) + CAMERA * i + j] = (moved - now) / 1e-4
+    sigma = BOX_OFF * max(photo.box[2] - photo.box[0], photo.box[3] - photo.box[1])
+    miss = photo.box - now
+    outside = np.where(np.abs(miss) > sigma, 1.0, 0.0)
+    return block, miss - np.sign(miss) * sigma, outside / (0.25 * sigma) ** 2
 
 
 def _cost(
@@ -505,7 +551,7 @@ def _search(
                 if other_cost < cost - 0.004:
                     change, cost, aimed = other, other_cost, other_aimed
         for i, angle in ((i, angle) for i in range(len(photos)) for angle in (0, 1)):
-            for turn in (-0.12, 0.12):
+            for turn in (-0.35, -0.12, 0.12, 0.35):
                 turned = [c.copy() for c in aimed]
                 turned[i][angle] += turn
                 other_cost, other_aimed = tried(change, turned)
@@ -680,7 +726,22 @@ def fit(source: str, body_at: int, spec: PartSpec, images: list[Image.Image]) ->
         best = _State(kept, best.cameras, np.eye(len(kept)), named)
         for window in WINDOWS[2:]:
             best = _step(photos, model, best, drift, window, whole)
-    result.on_edge = _share(photos, model.at(best.change), best.cameras, whole)
+
+    # Every photo has to match for itself: a close match in one can hide a wrong one in another.
+    matched = [
+        _share([p], model.at(best.change), [c], whole)
+        for p, c in zip(photos, best.cameras, strict=True)
+    ]
+    good = [i for i, share in enumerate(matched) if share >= MIN_ON_EDGE]
+    result.off = [p.number for i, p in enumerate(photos) if i not in good]
+    result.on_edge = float(np.mean([matched[i] for i in good])) if good else max(matched)
+    if good and result.off:
+        photos = [photos[i] for i in good]
+        named = [named[i] for i in good]
+        best = _State(best.change, [best.cameras[i] for i in good], best.covariance, named)
+        for window in WINDOWS[3:]:
+            best = _step(photos, model, best, drift, window, whole)
+        result.on_edge = _share(photos, model.at(best.change), best.cameras, whole)
     if result.on_edge < MIN_ON_EDGE:
         result.note = f"only {result.on_edge:.0%} of the model's edges lie on edges in the photos"
         return result

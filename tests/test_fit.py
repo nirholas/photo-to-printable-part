@@ -129,6 +129,23 @@ def test_a_photo_of_something_else_is_refused(
     assert not found.settled()
 
 
+def test_a_photo_that_does_not_match_is_left_out_and_named(
+    cap: tuple[PILImage.Image, tuple[float, ...]],
+) -> None:
+    # Live, 2026-12-21: an extrusion's top view matched so well that a side view far off the
+    # model's edges was accepted with it, and its length came out 20% short.
+    photo, box = cap
+    other, other_box = _photo_of(trimesh.creation.box(extents=(60, 9, 25)))
+    body = set_parameters(BODY, READ)
+    spec = _spec(box, READ)
+    second = _spec(other_box, READ).photo_views[0]
+    second.photo = 2
+    spec.photo_views.append(second)
+    found = fit(HEADER + body, len(HEADER), spec, [photo, other])
+    assert found.off == [2] and [v.photo for v in found.views] == [1]
+    assert found.values["post_h"] == pytest.approx(TRUE["post_h"], rel=0.06)
+
+
 def test_without_the_whole_part_in_view_nothing_is_fitted() -> None:
     found = fit(HEADER + BODY, len(HEADER), _spec(None, READ), [PILImage.new("RGB", (64, 64))])
     assert found.note == "no photo has the whole part in view"

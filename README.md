@@ -128,7 +128,7 @@ the build fails, `part.py` is left unchanged. The clearances are parameters too:
 
 ## How it works
 
-`src/photo_to_part/pipeline.py` runs five steps:
+`src/photo_to_part/pipeline.py` runs six steps:
 
 1. **Read.** The photos (labelled "Photo 1", "Photo 2", ...) and the known
    measurements go to Grok, which returns a `PartSpec`
@@ -139,9 +139,7 @@ the build fails, `part.py` is left unchanged. The clearances are parameters too:
    `derived` from the known size, or `assumed` from a standard), a confidence
    and a basis; symmetry; which features mate
    with something and need clearance; the load direction; each photo's camera
-   angle; and the questions it is unsure about. Each photo is sent twice, once
-   as it is and once enlarged with a numbered pixel grid, so sizes come from
-   positions read off the grid and not from judging proportions by eye. A size
+   angle and the box around the part; and the questions it is unsure about. A size
    the photos can't show is always marked `assumed`, at 0.5 confidence or less,
    and goes on the list of sizes to measure before printing.
 2. **Write.** Grok turns the spec into a build123d program body: parameters
@@ -163,17 +161,29 @@ the build fails, `part.py` is left unchanged. The clearances are parameters too:
    ```
 3. **Build.** `sandbox.py` runs the program (see below). If it fails, the error
    goes back to Grok with the code, at low reasoning effort, up to twice.
-4. **Review.** `render.py` draws the part from each photo's angle and from four
+4. **Fit.** `fit.py` corrects the sizes from the photos themselves, with no model
+   call. A vision model judges proportions by eye, and a slanted view fools it: a
+   5 mm shelf pin's 8 mm length was read as 14.2 mm, and a washer's 1.6 mm rim as
+   3 mm. So the pipeline draws the built part's visible edges into each photo,
+   slides them onto the edges there, and solves for the camera angles and the
+   named sizes together, with the known measurement held fixed. A size it settles
+   to within 5% replaces the reading, unless the two already agree. A size that
+   moves no visible edge is marked `assumed`. If the part's shape doesn't match
+   the photo well enough, the fit is refused and the readings stay. It runs after
+   round 1 and after every rewrite, takes about 15 seconds to a few minutes, and
+   the report shows what it changed.
+5. **Review.** `render.py` draws the part from each photo's angle and from four
    standard views. Grok gets each photo, the photo cropped to the part and framed
    like the render, its matching render, and the four-view sheet, with how much
    wider or narrower the render's outline is than the photo's. It returns a `Review`: each mismatch with its feature, its
    kind (missing, extra, wrong size, wrong position), its severity, and a
    suggested parameter change. When every high and medium mismatch is a
    parameter change, the pipeline applies the numbers itself, with no model
-   call; a wall under the material's minimum is raised to it, whatever the
-   review asked for. Otherwise Grok rewrites the body at low effort. The loop stops when
+   call. Two rules hold whatever the review asks for: a wall under the
+   material's minimum is raised to it, and a size settled by the fit is not
+   changed. Otherwise Grok rewrites the body at low effort. The loop stops when
    no high-severity mismatch is left, or at the round cap.
-5. **Finish.** The round with the fewest high, then medium, mismatches is
+6. **Finish.** The round with the fewest high, then medium, mismatches is
    kept (the latest on a tie). `printability.py` checks its mesh and
    `report.py` writes the report.
 

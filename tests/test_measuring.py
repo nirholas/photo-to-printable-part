@@ -135,6 +135,19 @@ def test_the_review_is_told_how_far_the_outlines_differ() -> None:
     assert "whole outline" not in prompts.review_prompt(_spec(), "x = 1", [1], bounds, PETG)
 
 
+def test_the_review_checks_the_scale_and_hears_which_photo_did_not_match() -> None:
+    # Live, 2026-12-21: a pin's shaded half was taken for its shadow, so the 5 mm known size was
+    # laid on half of it and every other size came out twice too large. No review noticed.
+    bounds = ((0.0, 0.0, 0.0), (1.0, 1.0, 1.0))
+    spec = _spec()
+    given = next(d for d in spec.dimensions() if d.source == "measured")
+    text = prompts.review_prompt(spec, "x = 1", [1, 2], bounds, PETG, None, [2])
+    assert f"The person measured {given.name} = {given.value_mm:g} mm" in text
+    assert "could not be laid over the edges in photo 2." in text
+    matched = prompts.review_prompt(spec, "x = 1", [1, 2], bounds, PETG)
+    assert "could not be laid over" not in matched
+
+
 # --- walls (D34) ----------------------------------------------------------------------------
 
 

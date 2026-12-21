@@ -105,7 +105,7 @@ class RoundRecord:
     printable: bool | None = None  # None until the round's mesh has been checked
     print_failures: list[str] = field(default_factory=list)
     wall_notes: list[str] = field(default_factory=list)  # suggested walls raised to the minimum
-    fit: dict[str, object] | None = None  # what fitting the model to the photos changed
+    fit: dict[str, Any] | None = None  # what fitting the model to the photos changed
     fit_notes: list[str] = field(default_factory=list)  # suggestions a fitted size overruled
 
 
@@ -416,6 +416,7 @@ def _fit_round(
         "note": found.note,
         "on_edge": round(found.on_edge, 3),
         "changes": [],
+        "unmatched_photos": found.off,
     }
     if found.note:
         say(f"Round {record.number}: sizes not fitted to the photos: {found.note}.")
@@ -478,7 +479,7 @@ def _fit_round(
     record.fit |= {"changes": notes, "seconds": round(time.monotonic() - started, 1)}
     say(
         f"Round {record.number}: fitted to the photos ({found.on_edge:.0%} of its edges on edges "
-        f"there); " + ("; ".join(notes) if notes else "every settled size was already right") + "."
+        f"there); " + ("; ".join(notes) if notes else "no size needed to change") + "."
     )
     return body
 
@@ -544,6 +545,7 @@ def _review_round(
     matched = sorted(int(key.split("-")[1]) for key in views)
     by_photo = {v.photo: v for v in spec.photo_views}
     outlines = []
+    unmatched = record.fit.get("unmatched_photos", []) if record.fit else []
     for i, photo in enumerate(photos, start=1):
         parts.append(Image(photo.jpeg, f"Photo {i} of the real part:"))
         view = by_photo.get(i)
@@ -571,7 +573,7 @@ def _review_round(
     parts.append(Image(_jpeg_file(sheet_path), "Four views of the model (front, right, top, iso):"))
     (x0, y0, z0), (x1, y1, z1) = (map(float, corner) for corner in mesh.bounds)
     bounds = ((x0, y0, z0), (x1, y1, z1))
-    parts.append(prompts.review_prompt(spec, body, matched, bounds, material, outlines))
+    parts.append(prompts.review_prompt(spec, body, matched, bounds, material, outlines, unmatched))
     review, _ = model.ask(f"review-{number}", prompts.REVIEW_SYSTEM, parts, Review)
     review = keep_fitted_sizes(review, spec, record.fit_notes)
     review = keep_walls_printable(review, body, material, record.wall_notes)

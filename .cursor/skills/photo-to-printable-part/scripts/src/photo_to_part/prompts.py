@@ -49,10 +49,11 @@ Known measurements, exact and in mm:
 {sizes}
 
 A photo has no scale of its own, so every other size must come from these. Measure; don't judge proportions by eye. For each size the photos show:
-1. Pick the photo that shows it most squarely, and find the pixel coordinates of its two ends (span). Do the same for the known measurement in that photo.
+1. Find the known feature in every photo first, whole: a face in shade is dark but still part of it, and only what lies on the table is the shadow. Then pick the photo that shows the size most squarely, and find the pixel coordinates of its two ends (span). Do the same for the known measurement in that photo.
 2. Divide the two pixel lengths and multiply by the known size. Compare things at about the same distance from the camera: nearer ones look bigger.
 3. Undo foreshortening with an angle you measured, not one you guessed. A circle seen at elevation e is an ellipse whose short axis is sin(e) times its long axis; at that elevation an upright height is shortened to cos(e) and a depth to sin(e). The edge of a thin plate is only the narrow band beside its face: measure that band, not the face with it.
 4. Check the result against the picture: a part 3 times as long as it is wide must look so where both are square to the camera. If two photos show the same size and disagree, use the squarer one and lower the confidence.
+5. Measure the known feature, and one other, in each photo that shows both. If their ratio differs much between photos once foreshortening is undone, you took one feature for another, or only part of one for the whole: look again before going on, since a wrong reference makes every size wrong.
 
 Say for each dimension how the photos show it (visibility), then:
 - source "measured" only for a known measurement above;
@@ -145,6 +146,7 @@ def review_prompt(
     bounds: tuple[tuple[float, float, float], tuple[float, float, float]],
     material: Material,
     outlines: list[Outline] | None = None,
+    unmatched: list[int] | None = None,
 ) -> str:
     pairs = ", ".join(f"photo {i}" for i in matched)
     # Round first and add 0.0 so a hair below zero prints as 0.0, not -0.0.
@@ -161,11 +163,25 @@ def review_prompt(
         if outlines
         else ""
     )
+    known = "; ".join(
+        f"{d.name} = {d.value_mm:g} mm" for d in spec.dimensions() if d.source == "measured"
+    )
+    unmatched_text = (
+        "\nThe model's edges could not be laid over the edges in "
+        + " and ".join(f"photo {i}" for i in unmatched)
+        + ". The scale, a main size or the shape may be wrong there, or it may only be a small "
+        "detail such as a rounded edge, or clutter. Compare the outline and the main proportions "
+        "there with extra care.\n"
+        if unmatched
+        else ""
+    )
     return f"""\
 You get the photos of the real part, renders of the model seen from the same angles as {pairs or "the photos"}, and a sheet of four views of the model (front, right, top, iso), with sharp edges drawn in black.
 
 Measured on the built model: {x:.1f} x {y:.1f} x {z:.1f} mm (X x Y x Z), from Z = {low[2]:.1f} to Z = {high[2]:.1f}. The spec's overall size is {want.x:g} x {want.y:g} x {want.z:g} mm, and the part should rest on Z = 0. A size more than about 10% off the spec in any axis, or anything below Z = 0, is a high-severity mismatch unless the photos explain it.
-{outline_text}
+{outline_text}{unmatched_text}
+First check the scale. The person measured {known or "nothing by name"}. See that this size is on the right feature of the model, and that the whole of that feature was measured (a face in shade is part of it). If not, every other size is wrong too: that is a high-severity mismatch.
+
 Compare the model with the photos. Judge a size by its ratio to another size in the same image, in the photo and in the render, not by how it looks. Give a new value only when those ratios differ, and work it out from them. List every mismatch: a missing or extra feature, a wrong size, or a wrong position.
 - severity high: the part would not fit or not work (a hole in the wrong place, a missing tab, a size off by more than about 10%); medium: visibly off; low: cosmetic.
 - When changing one parameter would fix it, give that parameter's name from the program and the new value in mm. Otherwise leave parameter empty and suggested_value_mm null.
