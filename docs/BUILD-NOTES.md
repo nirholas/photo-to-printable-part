@@ -69,6 +69,10 @@ commands that produced them, the dependency and license audit, and what review f
 | D47 | A review can't change a fitted size, in code as well as in the prompt; the same for D34's minimum wall | Reviews judge by eye: live, one moved the washer from 2 to 3 to 1.6 mm. A suggested number is applied without another model call, so a prompt rule alone is not a guarantee |
 | D48 | A hidden size is always `assumed`, at 0.5 confidence or less, and every assumed or shaky size goes in `to_measure`: printed at the end of a run and shown in the report | A 6304's hidden width came back at 0.86 confidence, 2 mm off |
 | D49 | A run that stops part-way finishes with the best round it built, keeps all answers in `output/<name>/answers`, and prints the command to go on; exit code 1. An eval part that stopped is never scored as done | `--max-usd 0.10` stopped as it should, but the $0.35 read was lost and nothing said how to continue |
+| D50 | Each photo has to match the fitted model by itself. One that doesn't is left out, named in the report and named to the reviewer. If none does, the readings stay and every `derived` size goes on the list to measure | The extrusion's top view matched so well that a side view far off the model's edges was accepted with it |
+| D51 | The read prompt says a face in shade is part of the feature, and asks for one ratio to be compared between photos; the review prompt asks first whether the known size is on the right feature, whole | The shelf pin's shaded half was left out of the 5 mm reference, so every other size came out too large |
+| D52 | The fit builds each size 0.15% larger, not 1%, to see what it moves, and keeps the variants close together in the file | Grok overlaps solids by 0.05 mm; a 1% step moved corners further than that, so some were matched to their neighbours and a pin that should have shrunk to 17 mm came out bent at 22.7 |
+| D53 | `run.sh` installs again when the copied code changes | A newer skill copied over an older one went on running the old code without a word |
 
 ## Evidence
 
@@ -205,6 +209,34 @@ Cost and time include the reused read.
   for 3.2 mm. The second also asked for a 0.8 mm collar, under the PETG minimum, so round 3
   failed the wall check and round 2 was kept (D31). D34 came from this and is not yet tested live.
 
+### Live results, 2026-12-21
+
+A fresh run of all eight objects (`eval/recordings/20261221-060854/`, $4.26, no reused
+answers) with D45 to D49 in place: 8/8 printable, 29/30 features, mean error 11.3%. Seven
+parts averaged 2.1%; the shelf pin was at 75.5% and the extrusion's length 20% short. D50 and
+D51 came from those two, which were then run again from the start
+(`eval/recordings/20261221-071421/`, $1.26): the extrusion is exact, the shelf pin at 36.2%.
+D52 came after that rerun and has been checked by replaying the recorded answers, not by a new
+live run.
+
+- **D34 (walls).** Neither of the shelf pin's two live reviews asked for a wall under the PETG
+  minimum of 0.8 mm, and both parts pass the wall check (collars of 2.0 and 1.2 mm). The rule
+  is also enforced in code now (D47).
+- **The spending limit.** `--max-usd 0.10` on two photos of a steel bracket: the read cost
+  $0.3484, the next call was refused, exit code 1. The overshoot is one call. A call that is
+  cut off after 30 minutes counts as $0.54.
+- **The copied skill.** Run from an empty project, following SKILL.md: the first review got no
+  answer in 30 minutes, the default $1 cap then stopped the run, and it kept a printable
+  part and all its answers. Run again with the command it printed, on the final
+  code, it reused the paid answers and finished: printable, exit code 0, $0.95 for the part
+  (plus the cut-off call). `rebuild --set` with no key set changed the STL, STEP
+  and 3MF as asked (watertight, 170 to 149.8 mm).
+- **Tried and dropped.** Asking Grok for landmark pixels in a second call, and a copy of each
+  photo under a numbered grid (D45). About $6 went on these reads.
+- **Not solved.** The shelf pin. Grok saw it about a third lower than it is in the side view,
+  in its box around the part as well as in its measurements, and the strongest edge on the pin
+  is the shadow line along it, which misleads the fit too.
+
 ## Review
 
 The code was reviewed three times before release: an independent read of the spec against the
@@ -239,6 +271,8 @@ live runs. Every verified finding was fixed and has a test where one applies:
 
 ## Known limits
 
+- If Grok lays the known measurement on the wrong edge, everything is scaled wrong and the review
+  may pass it (the shelf pin). The run lists the sizes to measure but does not fix them.
 - Good fit: prismatic parts (plates, brackets, bosses, holes, slots, rings, spacers, clips).
 - Poor fit: organic shapes (build123d code is the wrong tool), threads (modelled as plain holes or
   pins at nominal size), hidden internal features and depths seen only face-on (taken from

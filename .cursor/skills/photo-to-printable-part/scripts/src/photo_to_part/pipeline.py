@@ -70,6 +70,7 @@ STOPS = (BudgetExceededError, ApiError, CallTimedOutError)
 DEFAULT_ROUNDS = 3
 ANSWERS = "answers"
 MODEL_REVISION = "model revision"
+UNCONFIRMED = "; the model did not match the photos closely enough to confirm it"
 
 
 class PipelineError(RuntimeError):
@@ -420,11 +421,16 @@ def _fit_round(
     }
     if found.note:
         say(f"Round {record.number}: sizes not fitted to the photos: {found.note}.")
+        if found.off:  # it was tried, and no photo bears the readings out
+            for dim in spec.dimensions():
+                if dim.source == "derived" and not dim.basis.endswith(UNCONFIRMED):
+                    dim.confidence = min(dim.confidence, 0.45)
+                    dim.basis += UNCONFIRMED
         return body
     before = {p.name: p.value for p in find_parameters(body)}
     changes: dict[str, float] = {}
     notes: list[str] = []
-    settled = found.settled()
+    settled, doubted = found.settled(), found.doubted(before)
     for name in sorted(settled):
         old, new, sigma = before[name], found.values[name], found.sigma[name]
         if name in walls(body) and 0 < new < material.min_wall_mm:
@@ -474,6 +480,11 @@ def _fit_round(
             # Moving it changes next to nothing in any photo, so the reading was a guess.
             dim.source, dim.confidence = "assumed", min(dim.confidence, 0.3)
             dim.basis += "; the photos don't settle it"
+        elif dim.name in doubted and dim.source == "derived":
+            dim.confidence = min(dim.confidence, 0.3)
+            dim.basis += (
+                f"; but the edges in the photos suggest about {found.values[dim.name]:.2g} mm"
+            )
     fitted_views = {v.photo: v for v in found.views}
     spec.photo_views = [fitted_views.get(v.photo, v) for v in spec.photo_views]
     record.fit |= {"changes": notes, "seconds": round(time.monotonic() - started, 1)}

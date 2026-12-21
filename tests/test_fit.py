@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import math
 import tempfile
 from pathlib import Path
 from typing import Any
@@ -12,7 +13,7 @@ import trimesh
 from PIL import Image as PILImage
 
 from photo_to_part import prompts
-from photo_to_part.fit import Fit, fit
+from photo_to_part.fit import STEP, Fit, _build, _model, _stepped, fit
 from photo_to_part.grok import Usage
 from photo_to_part.materials import DEFAULT_BED_MM, get_material
 from photo_to_part.params import find_parameters, parse_known, set_comments, set_parameters
@@ -235,9 +236,63 @@ def test_only_changes_to_fitted_sizes_are_dropped_from_a_review() -> None:
 
 
 def test_a_fit_that_was_refused_settles_nothing() -> None:
-    assert not Fit(values={"a": 1.0}, sigma={"a": 0.01}, note="refused").settled()
+    refused = Fit(values={"a": 1.0}, sigma={"a": 0.01}, note="refused")
+    assert not refused.settled() and not refused.doubted({"a": 2.0})
+
+
+def test_a_reading_far_from_what_the_edges_say_is_doubted_not_replaced() -> None:
+    # Live, 2026-12-21: a pin read as 16.6 mm (8 in truth), where the edges said 9.5 +- 19%.
+    found = Fit(
+        values={"far": 9.5, "near": 8.3, "sure": 9.5},
+        sigma={"far": 0.19, "near": 0.1, "sure": 0.01},
+    )
+    read = {"far": 16.6, "near": 8.0, "sure": 16.6}
+    assert found.doubted(read) == {"far"} and found.settled() == {"sure"}
+
+
+def test_sizes_can_change_a_lot_without_corners_getting_mixed_up() -> None:
+    # Two pieces overlap by 0.05 mm, as Grok's programs often do. With corners that close, a
+    # big step matched some to their neighbours, and shrinking the part bent it.
+    body = """\
+a_l = 16.0
+b_l = 13.0
+lap = 0.05
+result = Pos(0, 0, a_l / 2) * Cylinder(2.5, a_l) + (
+    Pos(0, 0, a_l + b_l / 2 - lap / 2) * Box(4, 4, b_l + lap)
+)
+"""
+    source = HEADER + body
+    now = {"a_l": 16.0, "b_l": 13.0}
+    larger = {n: now | {n: v * math.exp(STEP)} for n, v in now.items()}
+    built = _build(source, len(HEADER), [now, *larger.values()], 29.0)
+    assert built is not None
+    steps = {n: _stepped(v, larger[n][n]) for n, v in now.items()}
+    model = _model(built[0], dict(zip(larger, built[1:], strict=True)), steps, set(now))
+    shrunk = model.at({"a_l": math.log(8 / 16), "b_l": math.log(6 / 13)})
+    assert shrunk.extents[2] == pytest.approx(14.0, rel=0.01)
+    assert shrunk.volume == pytest.approx(math.pi * 2.5**2 * 8 + 16 * 6, rel=0.03)
 
 
 def test_comments_are_replaced_and_the_code_is_not() -> None:
     done = set_comments("a = 1.0  # old: x\nb = 2\nresult = a  # keep\n", {"a": "new", "b": "two"})
     assert done == "a = 1.0  # new\nb = 2  # two\nresult = a  # keep\n"
+
+
+def test_when_no_photo_matches_every_reading_is_to_be_measured(tmp_path: Path) -> None:
+    photo, box = _photo_of(trimesh.creation.box(extents=(60, 9, 25)))
+    path = tmp_path / "bar.png"
+    photo.save(path)
+    model = Scripted(
+        _spec(box, READ), set_parameters(BODY, READ), Review(summary="", mismatches=[])
+    )
+    request = Request(
+        photos=[path], known=[parse_known("foot = 40 mm")], material=PETG, bed=DEFAULT_BED_MM,
+        out_root=tmp_path / "out", rounds=1,
+    )  # fmt: skip
+    report = run(request, model, say=lambda _m: None).report
+    assert not report["rounds"][0]["fit"]["used"]
+    assert {d["name"] for d in report["to_measure"]} == set(READ) - {"foot_d"}
+    assert "could not be laid over the edges in photo 1" in model.sent["review-1"][-1]
+    # The readings themselves stay as they were.
+    dims = {d["name"]: d["value_mm"] for d in report["spec"]["features"][0]["dimensions"]}
+    assert dims == READ

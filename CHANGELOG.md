@@ -29,6 +29,11 @@ All notable changes to this project are documented here. The format follows
 - The copied Cursor skill was behind the source: it lacked `--record DIR --resume`
   and negative positions.
 - `eval/run.py` scored a part that had stopped part-way as finished.
+- `run.sh` in the copied skill kept running the old code after a newer copy was put
+  over it. It now installs again when the code has changed.
+
+Live results, 2026-12-21 (latest run of each part): mean size error 5.7%, from 7.9%;
+8/8 printable. The shelf pin got worse (36.2%, from 21.1%); see the README.
 
 - `eval/score.py` matched the wrong parameters on live runs: `outer_race_id`
   stood in for a bearing's outer diameter, `od_chamfer_w` for its width and

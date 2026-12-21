@@ -26,7 +26,7 @@ import numpy as np
 import trimesh
 from PIL import Image, ImageFilter
 
-from .params import find_parameters, set_parameters
+from .params import find_parameters, format_number, set_parameters
 from .render import FEATURE_ANGLE_DEG, _rasterize
 from .sandbox import SandboxError, run_program
 from .spec import PartSpec, PhotoView, PixelBox
@@ -35,7 +35,9 @@ Array = np.ndarray
 Values = dict[str, float]
 
 SIDE = 1024  # photos are fitted at this long side
-STEP = 0.01  # how much larger a size is built to see what it moves
+# How much larger a size is built to see what it moves. Corners can lie a few hundredths of a mm
+# apart, and each must stay nearer to where it was than to its neighbour.
+STEP = 0.0015
 WINDOWS = (0.05, 0.04, 0.03, 0.02, 0.013, 0.01)  # how far to look for an edge, round by round
 ON_EDGE = 0.005  # an edge this close (share of the long side) to one in the photo is on it
 EDGE_SIGMA = 0.002  # how well a photo's edge is placed, as a share of the long side
@@ -48,14 +50,15 @@ FOCAL = (0.95, 0.35)  # usual focal length over the photo's long side, and its s
 ANGLE_SIGMA = math.radians(15)  # how far off the angle Grok names usually is
 CAMERA = 7  # azimuth, elevation, roll, log distance, log focal length, aim right, aim up
 MAX_SIZES = 24
+BOX_REACH = 0.2  # how far from Grok's box to look for the part's outermost edges, likewise
 BOX_OFF = 0.08  # how far off a side of Grok's box may be, as a share of its longer side
 MARKS = 400  # points on the photo's own edges, to see which the part leaves unexplained
 UNSEEN = 0.25  # a size whose edges leave it less certain than this share of itself is not visible
 STARTS = 5  # cameras to start from
 REBUILDS = 2
+DOUBTED = 1.5  # a reading this many sigmas from what the edges say is in doubt
 DOUBT = 0.35  # how far off a size may be when none of its edges are on one in the photo
 RIVAL = 0.02  # a fit this close to the best one is as good
-SPREAD_APART = 5000.0  # mm between the variants built in one sandbox run
 
 
 @dataclass
@@ -67,6 +70,19 @@ class Fit:
     on_edge: float = 0.0  # share of the drawn edges that lie on an edge in the photo
     off: list[int] = field(default_factory=list)  # photos the model could not be matched to
     note: str = ""  # why the fit was not used; empty when it was
+
+    def doubted(self, read: Values) -> set[str]:
+        """Sizes not settled whose reading is well outside what the edges allow: neither number
+        is to be trusted, so the person has to measure."""
+        return {
+            n
+            for n, s in self.sigma.items()
+            if not self.note
+            and n not in self.settled()
+            and read[n] > 0
+            and self.values[n] > 0
+            and abs(math.log(self.values[n] / read[n])) > max(DOUBTED * s, SETTLED)
+        }
 
     def settled(self) -> set[str]:
         return {n for n, s in self.sigma.items() if s <= SETTLED} if not self.note else set()
@@ -92,6 +108,13 @@ class _Photo:
     box: Array  # left, top, right, bottom of the part
     marks: Array  # (n, 2), points on the clearest edges inside that box
     tight: Array  # the same box, its sides moved to the outermost clear edges nearby
+    grok: Array  # the box as Grok gave it, whichever one ``box`` is
+
+    def off_box(self, sides: Array) -> Array:
+        """How far each side is from lying between the two boxes; 0 anywhere between them."""
+        low, high = np.minimum(self.grok, self.tight), np.maximum(self.grok, self.tight)
+        between: Array = np.clip(sides, low, high) - sides
+        return between
 
 
 # --- building ---------------------------------------------------------------------------------
@@ -122,14 +145,16 @@ class _Model:
         return trimesh.Trimesh(vertices, self.mesh.faces, process=False)
 
 
-def _build(source: str, body_at: int, variants: list[Values]) -> list[Array] | None:
+def _build(source: str, body_at: int, variants: list[Values], whole: float) -> list[Array] | None:
     """The triangles of the part, once per variant, all from one sandbox run: starting build123d
-    costs more than building. The variants stand far apart in one file and are split by place."""
+    costs more than building. The variants stand apart in one file and are split by place, no
+    further than needed, since an STL's coordinates lose precision away from the origin."""
+    apart = 4 * whole
     header, body = source[:body_at], source[body_at:]
     pieces = [header]
     for i, values in enumerate(variants):
         pieces.append(set_parameters(body, values))
-        pieces.append(f"\nvariant_{i} = Pos({i * SPREAD_APART}, 0, 0) * result\n")
+        pieces.append(f"\nvariant_{i} = Pos({i * apart}, 0, 0) * result\n")
     names = ", ".join(f"variant_{i}" for i in range(len(variants)))
     pieces.append(f"result = Compound(children=[{names}])\n")
     with tempfile.TemporaryDirectory(prefix="photo-to-part-fit-") as tmp:
@@ -142,24 +167,31 @@ def _build(source: str, body_at: int, variants: list[Values]) -> list[Array] | N
         triangles = np.asarray(
             trimesh.load_mesh(str(Path(tmp) / "part.stl"), process=False).triangles
         )
-    owner = np.rint(triangles[:, :, 0].mean(axis=1) / SPREAD_APART).astype(int)
+    owner = np.rint(triangles[:, :, 0].mean(axis=1) / apart).astype(int)
     out = []
     for i in range(len(variants)):
         own = triangles[owner == i].copy()
         if not len(own):
             return None
-        own[:, :, 0] -= i * SPREAD_APART
+        own[:, :, 0] -= i * apart
         out.append(own)
     return out
 
 
+def _stepped(old: float, new: float) -> float:
+    """The step really taken: the program's numbers are written to four decimals."""
+    if old <= 0:
+        return STEP
+    return float(format_number(new)) / float(format_number(old)) - 1
+
+
 def _corners(triangles: Array) -> tuple[Array, Array]:
     flat = triangles.reshape(-1, 3)
-    _, first, index = np.unique(np.round(flat, 4), axis=0, return_index=True, return_inverse=True)
+    _, first, index = np.unique(np.round(flat, 3), axis=0, return_index=True, return_inverse=True)
     return flat[first], index.reshape(-1, 3)
 
 
-def _model(base: Array, larger: dict[str, Array], step: float, factors: set[str]) -> _Model:
+def _model(base: Array, larger: dict[str, Array], steps: Values, factors: set[str]) -> _Model:
     """Join the base's corners, and find where each went in every variant: to the nearest corner
     there, since the step is small. (The kernel may cut a flat face into other triangles for a
     slightly different size, so corners can't be matched by their order.)"""
@@ -172,7 +204,7 @@ def _model(base: Array, larger: dict[str, Array], step: float, factors: set[str]
             chunk = points[at : at + 500]
             apart = ((chunk[:, None] - others[None]) ** 2).sum(axis=2)
             nearest[at : at + 500] = apart.argmin(axis=1)
-        grow[name] = (others[nearest] - points) / step
+        grow[name] = (others[nearest] - points) / steps[name]
     return _Model(trimesh.Trimesh(points, faces, process=False), grow, factors, {})
 
 
@@ -254,12 +286,12 @@ def _prepare(number: int, image: Image.Image, box: PixelBox) -> _Photo:
     left, top, r, b = np.clip(corners.astype(int), 0, SIDE)
     inside = np.hypot(right, down)[top : max(b, top + 1), left : max(r, left + 1)]
     floor = max(1.5, 2.5 * float(np.median(inside)))
-    pad = BOX_OFF * max(b - left, r - left) * np.array([-1, -1, 1, 1])
+    pad = BOX_REACH * max(b - left, r - left) * np.array([-1, -1, 1, 1])
     around = _marks(right, down, floor, corners + pad)
     keep = ((around >= corners[:2]) & (around <= corners[2:])).all(axis=1)
     marks = around[keep][:: max(1, math.ceil(keep.sum() / MARKS))]
     tight = _tighten(corners, pad, around)
-    return _Photo(number, size, (right, down), floor, corners, marks, tight)
+    return _Photo(number, size, (right, down), floor, corners, marks, tight, corners)
 
 
 def _tighten(box: Array, pad: Array, marks: Array) -> Array:
@@ -353,7 +385,7 @@ def _box_miss(camera: Array, mesh: trimesh.Trimesh, photo: _Photo, whole: float)
     seen = _project(camera, np.asarray(mesh.vertices), photo.size, whole)[:, :2]
     corners = np.concatenate([seen.min(axis=0), seen.max(axis=0)])
     side = max(photo.box[2] - photo.box[0], photo.box[3] - photo.box[1])
-    return max(0.0, float(np.abs(corners - photo.box).mean() / side) - 0.04)  # it is that rough
+    return max(0.0, float(np.abs(photo.off_box(corners)).mean() / side) - 0.04)  # it is that rough
 
 
 def _find_cameras(
@@ -506,7 +538,7 @@ def _hold_in_box(
         moved = _project(ahead, vertices[pick], photo.size, whole)[four, axis]
         block[:, len(names) + CAMERA * i + j] = (moved - now) / 1e-4
     sigma = BOX_OFF * max(photo.box[2] - photo.box[0], photo.box[3] - photo.box[1])
-    miss = photo.box - now
+    miss = photo.off_box(now)
     outside = np.where(np.abs(miss) > sigma, 1.0, 0.0)
     return block, miss - np.sign(miss) * sigma, outside / (0.25 * sigma) ** 2
 
@@ -638,16 +670,17 @@ def fit(source: str, body_at: int, spec: PartSpec, images: list[Image.Image]) ->
         now = {n: value(n, d) for n, d in drift.items()}
         bigger = {n: now | {n: value(n, drift[n] + STEP)} for n in drift}
         bigger |= {n: now | {n: written[n] * math.exp(STEP)} for n in known}
-        got = _build(source, body_at, [now, *bigger.values()])
+        steps = {n: _stepped(written[n] if n in known else now[n], v[n]) for n, v in bigger.items()}
+        got = _build(source, body_at, [now, *bigger.values()], whole)
         if got is not None:
-            return split(_model(got[0], dict(zip(bigger, got[1:], strict=True)), STEP, sizes))
+            return split(_model(got[0], dict(zip(bigger, got[1:], strict=True)), steps, sizes))
         # One of the sizes can't be larger there: find out which, and leave it alone.
-        base = _build(source, body_at, [now])
+        base = _build(source, body_at, [now], whole)
         if base is None:
             return None
-        each = {n: _build(source, body_at, [v]) for n, v in bigger.items()}
+        each = {n: _build(source, body_at, [v], whole) for n, v in bigger.items()}
         larger = {n: g[0] for n, g in each.items() if g is not None}
-        return split(_model(base[0], larger, STEP, sizes))
+        return split(_model(base[0], larger, steps, sizes))
 
     def split(model: _Model) -> _Model:
         model.given = {n: model.grow.pop(n) for n in known if n in model.grow}
