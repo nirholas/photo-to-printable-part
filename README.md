@@ -60,8 +60,9 @@ helps too.
 Other options: `--material` (`PLA`, `PETG`, `ABS`, `ASA`, `TPU`, `NYLON`,
 `RESIN`) sets the fit clearances and minimum wall; `--bed 256x256x256` sets your
 printer's build volume; `--rounds` (default 3) caps the review rounds;
-`--max-usd` (default 1.00) stops before a call once the run has spent that much;
-`--model` or `XAI_MODEL` changes the model (default `grok-4.7`); `--record DIR`
+`--max-usd` (default 1.00) stops before a call once the run has spent that much
+(a stopped run keeps the best part it had built and all its answers, and says how
+to go on without paying for them again); `--model` or `XAI_MODEL` changes the model (default `grok-4.7`); `--record DIR`
 saves every answer as a fixture you can `--replay` later, and `--record DIR --resume`
 reuses the answers already in `DIR`, so a run that stopped part-way only pays for the
 steps it is missing.
@@ -108,7 +109,8 @@ each call, so a run can end up to one call over it. A call cut off by the
 | `renders/` | Front, right, top and iso views of the final part |
 | `rounds/<n>/` | Each round's source, STL, a four-view sheet, and views from each photo's angle |
 | `photos/` | The photos as sent: re-encoded, with EXIF and GPS removed |
-| `report.html` | One self-contained page: photos next to the final views, every round with its mismatches, printability, parameters, what Grok read, and cost |
+| `answers/` | Only after a run that stopped early: every answer so far, for `--record DIR --resume` |
+| `report.html` | One self-contained page: photos next to the final views, the sizes to measure before you print, every round with its mismatches, printability, parameters, what Grok read, and cost |
 | `report.json` | All of it as data |
 
 ## Change a number, rebuild without the model
@@ -132,10 +134,16 @@ the build fails, `part.py` is left unchanged. The clearances are parameters too:
    measurements go to Grok, which returns a `PartSpec`
    (`spec.py`): the part's purpose; its features (plates, bosses, holes, slots,
    ribs, fillets, chamfers, threads); every dimension with a snake_case name, a
-   value, a source (`measured`, `derived` from the known size, or `assumed`
-   from a standard), a confidence and a basis; symmetry; which features mate
+   value, where its two ends are in the photo (in pixels), whether the photos
+   show it at full length, at a slant or not at all, a source (`measured`,
+   `derived` from the known size, or `assumed` from a standard), a confidence
+   and a basis; symmetry; which features mate
    with something and need clearance; the load direction; each photo's camera
-   angle; and the questions it is unsure about.
+   angle; and the questions it is unsure about. Each photo is sent twice, once
+   as it is and once enlarged with a numbered pixel grid, so sizes come from
+   positions read off the grid and not from judging proportions by eye. A size
+   the photos can't show is always marked `assumed`, at 0.5 confidence or less,
+   and goes on the list of sizes to measure before printing.
 2. **Write.** Grok turns the spec into a build123d program body: parameters
    first, each with its source in a comment, then the model, then
    `result = ...`. The pipeline puts a fixed header in front of it with the
@@ -156,12 +164,14 @@ the build fails, `part.py` is left unchanged. The clearances are parameters too:
 3. **Build.** `sandbox.py` runs the program (see below). If it fails, the error
    goes back to Grok with the code, at low reasoning effort, up to twice.
 4. **Review.** `render.py` draws the part from each photo's angle and from four
-   standard views. Grok gets each photo next to its matching render, plus the
-   four-view sheet, and returns a `Review`: each mismatch with its feature, its
+   standard views. Grok gets each photo, the photo cropped to the part and framed
+   like the render, its matching render, and the four-view sheet, with how much
+   wider or narrower the render's outline is than the photo's. It returns a `Review`: each mismatch with its feature, its
    kind (missing, extra, wrong size, wrong position), its severity, and a
    suggested parameter change. When every high and medium mismatch is a
    parameter change, the pipeline applies the numbers itself, with no model
-   call. Otherwise Grok rewrites the body at low effort. The loop stops when
+   call; a wall under the material's minimum is raised to it, whatever the
+   review asked for. Otherwise Grok rewrites the body at low effort. The loop stops when
    no high-severity mismatch is left, or at the round cap.
 5. **Finish.** The round with the fewest high, then medium, mismatches is
    kept (the latest on a tie). `printability.py` checks its mesh and
@@ -376,8 +386,9 @@ of it reasoning: `read` 622 s, `write` 638 s, `review-1` 191 s.
 - Scale comes only from `--known`. A model can still misjudge the other sizes
   against it: `grok-4.20-0309-reasoning` read the test bracket about 1.5 times
   too large while matching the given 5 mm hole.
-- A live run takes minutes per call. A run that stops part-way can go on with
-  `--record DIR --resume` if it was recorded; without `--record` it starts over.
+- A live run takes minutes per call. A run that stops part-way keeps its answers
+  in `output/<name>/answers` and can go on with `--record DIR --resume`. Only a
+  run killed from outside loses them, unless it was started with `--record`.
   (`eval/run.py --resume` does the same for test-set runs.)
 - Network isolation needs unprivileged user namespaces on Linux. Ubuntu 23.10
   and later restrict them by default (`kernel.apparmor_restrict_unprivileged_userns=1`),
@@ -440,7 +451,8 @@ python eval/run.py --live --jobs 8 --max-usd 6 \
 python eval/run.py --fixtures /tmp/ptp-recordings/<stamp>   # score it again, free
 ```
 
-`--model grok-4.3` makes step 2 cost about a tenth as much. A live eval run
+`--model grok-4.3` makes step 2 cost about a quarter as much ($0.10 against $0.37
+on the 6304 bearing). A live eval run
 writes `eval/results-live.md` over the committed one; see
 [`eval/README.md`](eval/README.md) for the ledger, the caps and replaying
 older recordings.
